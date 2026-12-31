@@ -1090,48 +1090,117 @@ function afterChange() {
   maybeBot();
 }
 
-/* ================= TRANSPORTE ONLINE (PeerJS / simulado para tests) =================
-   Robustez v3: ICE explícito (varios STUN + TURN público de PeerJS por
-   UDP y TCP), reintentos con backoff y mensajes por fase, colisión de
-   código regenerada, token de reconexión, heartbeat y salida limpia.
-   La v2 no introdujo regresión PeerJS: el fallo de unión en la nube fue
-   de entorno/NAT; esto lo hace resistente a ese y otros casos. */
-const TRANSPORT = new URLSearchParams(location.search).get("transport") === "sim" ? "sim" : "peer";
+/* ================= TRANSPORTE ONLINE v4 (relay MQTT + PeerJS / sim) =================
+   v3 dependía de WebRTC directo (PeerJS) y sin TURN la unión fallaba en
+   redes con NAT simétrica/CGNAT y en el navegador en la nube. v4 añade un
+   relay por WebSocket (MQTT 3.1.1 sobre WSS contra brokers públicos sin
+   cuenta) como vía principal: el anfitrión escucha en TODOS los brokers de
+   la lista y también en PeerJS; el invitado intenta relay (todos los
+   brokers en paralelo) y directo a la vez y se queda con el primero que
+   abre. Un juego por turnos no necesita P2P: el relay basta y atraviesa
+   cualquier NAT porque todo son conexiones salientes WSS.
+   Seguridad razonable en broker público: el código de sala no viaja en
+   claro en los topics (hash), el canal de partida usa un secreto aleatorio
+   largo que el anfitrión entrega solo a quien pregunta por el código (o
+   viaja en el enlace de invitación), mensajes con tamaño/ritmo limitados,
+   deduplicación por id y la misma validación de acciones de v3. Quien
+   conozca el código puede entrar (igual que en v3); no mandes datos
+   personales por el chat. Detalle en auditoria-v4.md. */
+const URL_PARAMS = new URLSearchParams(location.search);
+const TRANSPORT = URL_PARAMS.get("transport") === "sim" ? "sim"
+  : URL_PARAMS.get("transport") === "relay" ? "relay"
+  : URL_PARAMS.get("transport") === "peer" ? "peer" : "auto";
 const PEER_PREFIX = "trivial-web-online-";
 const ICE_SERVERS = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302",
            "stun:stun2.l.google.com:19302", "stun:stun3.l.google.com:19302",
            "stun:stun.cloudflare.com:3478"] },
-  // Sin TURN: el de PeerJS está dado de baja y no existe TURN gratuito
-  // sin registro fiable y con permiso claro (ver auditoria-v3.md).
-  // STUN múltiple + reintentos; si la red es NAT simétrica/CGNAT puede
-  // hacer falta cambiar de red (Wi-Fi <-> datos).
 ];
 function peerOptions() {
   return { debug: 0, config: { iceServers: ICE_SERVERS, sdpSemantics: "unified-plan", iceCandidatePoolSize: 4 } };
 }
+/* Brokers MQTT públicos sin cuenta (WSS). EMQX verificado en vivo desde la
+   VM; HiveMQ y Mosquitto de respaldo si el principal cae. El anfitrión se
+   conecta a todos; el invitado los prueba en paralelo. */
+const RELAY_BROKERS = [
+  "wss://broker.emqx.io:8084/mqtt",
+  "wss://broker.hivemq.com:8884/mqtt",
+  "wss://test.mosquitto.org:8081/mqtt",
+];
+function relayBrokers() {
+  // Override solo para tests locales (?relay=ws://127.0.0.1:PUERTO/mqtt):
+  // un enlace de invitación no puede apuntar a un broker de un atacante.
+  const o = URL_PARAMS.get("relay");
+  if (o) {
+    try {
+      const u = new URL(o);
+      if ((u.protocol === "ws:" || u.protocol === "wss:") &&
+          ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)) return [o];
+    } catch (e) {}
+  }
+  return RELAY_BROKERS;
+}
 let hostConns = new Map();   // connId -> {conn, playerIndex, lastSeen, closed}
 let guestConn = null;
 let activePeer = null, activeBC = null;
+let activeRelay = null;      // controlador relay del anfitrión
+let activeGuestRace = null;  // teardown de la carrera de unión del invitado
+let guestVia = null;         // "relay" | "peer" | "sim" (diagnóstico/tests)
 let onlineGen = 0;           // invalida reintentos viejos al salir/cambiar de sala
 let onlineBusy = false;
 let onlineTimers = [];
 let heartbeatTimer = null;
-let guestSession = null;     // {code,name,token} para reconectar
+let guestSession = null;     // {code,name,token,secret} para reconectar
 let leavingRoom = false;
 function onlineLater(fn, ms) { const t = setTimeout(fn, ms); onlineTimers.push(t); return t; }
 function storeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function storeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
 function myToken() {
-  // por pestaña (sessionStorage): dos pestañas del mismo dispositivo son
-  // dos jugadores distintos; al recargar la misma pestaña se conserva.
   try {
     let t = sessionStorage.getItem("two-token");
     if (!t) { t = "t" + Math.random().toString(36).slice(2, 12) + Date.now().toString(36); sessionStorage.setItem("two-token", t); }
     return t;
   } catch (e) { return "t" + Math.random().toString(36).slice(2, 12); }
 }
-function broadcast(msg) { hostConns.forEach(({ conn }) => { try { conn.send(msg); } catch (e) {} }); }
+function randHex(bytes) {
+  const buf = new Uint8Array(bytes);
+  if (crypto.getRandomValues) crypto.getRandomValues(buf);
+  else for (let i = 0; i < bytes; i++) buf[i] = Math.floor(Math.random() * 256);
+  return Array.from(buf, b => b.toString(16).padStart(2, "0")).join("");
+}
+/* Hash de oscurecimiento para topics (no es criptografía: solo evita que el
+   código de sala viaje en claro y que los topics sean adivinables a ojo). */
+function topicHash(str) {
+  const cyrb = (s, seed) => {
+    let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+  };
+  return cyrb(str, 0x9e37) + cyrb(str, 0x51f7);
+}
+let msgSeq = 0;
+function envelope(from, sid, data) {
+  return JSON.stringify({ v: 4, id: from + ":" + (++msgSeq) + ":" + randHex(4), from, sid, data });
+}
+function parseEnvelope(raw, maxBytes) {
+  if (typeof raw !== "string" || raw.length > maxBytes) return null;
+  let m; try { m = JSON.parse(raw); } catch (e) { return null; }
+  if (!m || m.v !== 4 || typeof m.id !== "string" || m.id.length > 80) return null;
+  if (typeof m.from !== "string" || !/^[A-Za-z0-9_-]{3,48}$/.test(m.from)) return null;
+  if (typeof m.sid !== "string" || !/^[A-Za-z0-9_-]{3,48}$/.test(m.sid)) return null;
+  if (!m.data || typeof m.data !== "object" || typeof m.data.type !== "string" ||
+      m.data.type.length > 32) return null;
+  return m;
+}
+function broadcast(msg) {
+  hostConns.forEach(({ conn }) => { if (!conn.viaRelay) { try { conn.send(msg); } catch (e) {} } });
+  if (activeRelay) activeRelay.broadcast(msg);
+}
 function sendToHost(msg) { if (guestConn) { try { guestConn.send(msg); } catch (e) {} } }
 function setOnlineBusy(busy) {
   onlineBusy = busy;
@@ -1143,8 +1212,11 @@ function cleanupTransport() {
   if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
   hostConns.forEach(({ conn }) => { try { conn.close && conn.close(); } catch (e) {} });
   hostConns = new Map();
+  if (activeGuestRace) { try { activeGuestRace(); } catch (e) {} activeGuestRace = null; }
   if (guestConn) { try { guestConn.close && guestConn.close(); } catch (e) {} guestConn = null; }
+  guestVia = null;
   if (activeBC) { try { activeBC.close(); } catch (e) {} activeBC = null; }
+  if (activeRelay) { try { activeRelay.close(); } catch (e) {} activeRelay = null; }
   if (activePeer) { try { activePeer.destroy(); } catch (e) {} activePeer = null; }
   setOnlineBusy(false);
 }
@@ -1160,7 +1232,349 @@ function wrapPeerConn(c) {
   c.on("iceStateChanged", st => { if (st === "closed" || st === "failed") fireClose(); });
   return conn;
 }
-function hostTransport(code, onConn, onReady, onError) {
+
+/* ---------- cliente MQTT 3.1.1 mínimo sobre WebSocket (propio) ----------
+   CONNECT/SUBSCRIBE/PUBLISH QoS0-1/PING/DISCONNECT + LWT. Sin librerías. */
+function mqttClient(url, clientId, opts = {}) {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const encStr = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+  const encLen = n => { const o = []; do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 128; o.push(d); } while (n > 0); return o; };
+  const packet = (type, body) => new Uint8Array([type, ...encLen(body.length), ...body]);
+  let ws = null, closed = false, connected = false, pid = 0;
+  let buffer = new Uint8Array(0), pingTimer = null, reconnectTimer = null, backoff = 1000;
+  const subs = new Set();
+  const client = { url, onMessage: null, onClose: null, onConnect: null,
+    get connected() { return connected; } };
+  const sendRaw = bytes => { if (ws && ws.readyState === 1) { try { ws.send(bytes); } catch (e) {} } };
+  client.publish = (topic, payload, qos = 1, retain = false) => {
+    if (!connected) return false;
+    const id = qos ? (++pid & 0xffff) || 1 : 0;
+    const body = [...encStr(topic), ...(qos ? [id >> 8, id & 255] : []), ...enc.encode(payload)];
+    sendRaw(packet(0x30 | (qos << 1) | (retain ? 1 : 0), body));
+    return true;
+  };
+  client.subscribe = topic => {
+    subs.add(topic);
+    if (connected) {
+      const id = (++pid & 0xffff) || 1;
+      sendRaw(packet(0x82, [id >> 8, id & 255, ...encStr(topic), 1]));
+    }
+  };
+  client.close = () => {
+    closed = true;
+    if (pingTimer) clearInterval(pingTimer);
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (ws && ws.readyState === 1) sendRaw(packet(0xe0, []));
+    if (ws) { try { ws.close(); } catch (e) {} }
+    connected = false;
+  };
+  function handlePacket(type, flags, body) {
+    if (type === 2) { // CONNACK
+      if (body.length < 2 || body[1] !== 0) { try { ws.close(); } catch (e) {} return; }
+      connected = true; backoff = 1000;
+      subs.forEach(t => { const id = (++pid & 0xffff) || 1;
+        sendRaw(packet(0x82, [id >> 8, id & 255, ...encStr(t), 1])); });
+      if (pingTimer) clearInterval(pingTimer);
+      pingTimer = setInterval(() => sendRaw(packet(0xc0, [])), 20000);
+      client.onConnect && client.onConnect();
+    } else if (type === 3) { // PUBLISH
+      if (body.length < 2) return;
+      const tlen = (body[0] << 8) | body[1];
+      if (body.length < 2 + tlen) return;
+      const topic = dec.decode(body.slice(2, 2 + tlen));
+      let off = 2 + tlen;
+      const qos = (flags >> 1) & 3;
+      if (qos > 0) {
+        if (body.length < off + 2) return;
+        const id = (body[off] << 8) | body[off + 1]; off += 2;
+        if (qos === 1) sendRaw(packet(0x40, [id >> 8, id & 255])); // PUBACK
+      }
+      const payload = dec.decode(body.slice(off));
+      client.onMessage && client.onMessage(topic, payload);
+    }
+    // SUBACK/PUBACK/PINGRESP: nada que hacer
+  }
+  function feed(chunk) {
+    const merged = new Uint8Array(buffer.length + chunk.length);
+    merged.set(buffer); merged.set(chunk, buffer.length);
+    buffer = merged;
+    for (;;) {
+      if (buffer.length < 2) return;
+      let mult = 1, len = 0, i = 1, digit;
+      do {
+        if (i >= buffer.length) return;
+        digit = buffer[i++]; len += (digit & 127) * mult; mult *= 128;
+        if (mult > 128 * 128 * 128) { buffer = new Uint8Array(0); return; }
+      } while (digit & 128);
+      if (len > 262144) { buffer = new Uint8Array(0); try { ws.close(); } catch (e) {} return; }
+      if (buffer.length < i + len) return;
+      const first = buffer[0], body = buffer.slice(i, i + len);
+      buffer = buffer.slice(i + len);
+      handlePacket(first >> 4, first & 15, body);
+    }
+  }
+  function connect() {
+    if (closed) return;
+    let sock;
+    try { sock = new WebSocket(url, "mqtt"); } catch (e) { scheduleReconnect(); return; }
+    ws = sock; sock.binaryType = "arraybuffer";
+    const connectTimeout = setTimeout(() => { try { sock.close(); } catch (e) {} }, opts.connectTimeout || 7000);
+    sock.onopen = () => {
+      const will = opts.will;
+      const flags = 0x02 | (will ? 0x04 | ((will.qos || 1) << 3) | (will.retain ? 0x20 : 0) : 0);
+      const body = [...encStr("MQTT"), 4, flags, 0, 45, ...encStr(clientId)];
+      if (will) body.push(...encStr(will.topic), ...encStr(will.payload));
+      sendRaw(packet(0x10, body));
+    };
+    sock.onmessage = e => {
+      clearTimeout(connectTimeout);
+      const data = e.data instanceof ArrayBuffer ? new Uint8Array(e.data)
+        : typeof e.data === "string" ? enc.encode(e.data) : null;
+      if (data) feed(data);
+    };
+    sock.onerror = () => {};
+    sock.onclose = () => {
+      clearTimeout(connectTimeout);
+      const was = connected; connected = false;
+      if (pingTimer) clearInterval(pingTimer);
+      if (!closed) {
+        client.onClose && client.onClose(was);
+        scheduleReconnect();
+      }
+    };
+  }
+  function scheduleReconnect() {
+    if (closed || !opts.reconnect) return;
+    reconnectTimer = setTimeout(connect, backoff);
+    backoff = Math.min(backoff * 2, 20000);
+  }
+  connect();
+  return client;
+}
+
+/* ---------- relay: anfitrión en todos los brokers ---------- */
+function hostRelay(code, secret, onConn, onReady, onCollision) {
+  const instance = "h" + randHex(6);
+  const discovery = "two4/d/" + topicHash("two-v4-room:" + code);
+  const up = "two4/r/" + secret + "/up";
+  const all = "two4/r/" + secret + "/all";
+  const down = cid => "two4/r/" + secret + "/down/" + cid;
+  const probeReply = "two4/reply/" + randHex(8);
+  const clients = [];
+  const conns = new Map();       // cid+":"+sid -> conn
+  const seen = new Map();        // cid -> Set(ids)
+  const rate = new Map();        // cid -> [timestamps]
+  const findRate = new Map();
+  let readyFired = false, closed = false;
+  const publishAllBrokers = (topic, payload) =>
+    clients.forEach(c => { try { c.publish(topic, payload, 1); } catch (e) {} });
+  const controller = {
+    secret,
+    readyCount: () => clients.filter(c => c.connected).length,
+    broadcast: msg => publishAllBrokers(all, envelope("host", instance, msg)),
+    close: () => { closed = true; clients.forEach(c => c.close()); },
+  };
+  relayBrokers().forEach((url, brokerIdx) => {
+    const client = mqttClient(url, "two-h-" + randHex(6), { reconnect: true });
+    clients.push(client);
+    let probed = false;
+    client.onConnect = () => {
+      client.subscribe(discovery);
+      client.subscribe(up);
+      client.subscribe(probeReply);
+      if (!probed) {
+        probed = true;
+        // ¿ya hay otro anfitrión con este código en este broker?
+        client.publish(discovery, JSON.stringify(
+          { kind: "probe", from: instance, reply: probeReply }), 1);
+      }
+      if (!readyFired) {
+        // pequeña ventana para detectar colisión antes de anunciar la sala
+        setTimeout(() => {
+          if (!closed && !readyFired) { readyFired = true; onReady(); }
+        }, 900);
+      }
+    };
+    client.onMessage = (topic, payload) => {
+      if (closed || payload.length > 16384) return;
+      if (topic === probeReply) {
+        let m; try { m = JSON.parse(payload); } catch (e) { return; }
+        if (m && m.kind === "taken" && m.from !== instance && !readyFired) onCollision();
+        return;
+      }
+      if (topic === discovery) {
+        let m; try { m = JSON.parse(payload); } catch (e) { return; }
+        if (!m || m.from === instance || typeof m.reply !== "string" ||
+            !/^two4\/reply\/[A-Za-z0-9_-]{6,48}$/.test(m.reply)) return;
+        const now = Date.now();
+        if (now - (findRate.get(m.from) || 0) < 400) return;
+        findRate.set(m.from, now);
+        if (m.kind === "probe") {
+          client.publish(m.reply, JSON.stringify({ kind: "taken", from: instance }), 1);
+        } else if (m.kind === "find") {
+          client.publish(m.reply, JSON.stringify(
+            { kind: "room", from: instance, secret }), 1);
+        }
+        return;
+      }
+      if (topic !== up) return;
+      const env = parseEnvelope(payload, 8192);
+      if (!env || env.from === "host") return;
+      // deduplicación (QoS1 puede reentregar; el invitado puede cambiar de broker)
+      let set = seen.get(env.from);
+      if (!set) { set = new Set(); seen.set(env.from, set); }
+      if (set.has(env.id)) return;
+      set.add(env.id); if (set.size > 600) set.delete(set.values().next().value);
+      // límite de ritmo por invitado
+      const now = Date.now();
+      const stamps = (rate.get(env.from) || []).filter(t => now - t < 10000);
+      stamps.push(now); rate.set(env.from, stamps);
+      if (stamps.length > 80) return;
+      const key = env.from + ":" + env.sid;
+      let conn = conns.get(key);
+      if (!conn) {
+        conn = { id: "mqtt:" + key, viaRelay: true, _onData: null, _onClose: null,
+          send: d => publishAllBrokers(down(env.from), envelope("host", instance, d)),
+          close: () => publishAllBrokers(down(env.from),
+            envelope("host", instance, { type: "__bye", sid: env.sid })) };
+        conns.set(key, conn);
+        onConn(conn);
+      }
+      if (conn._onData) conn._onData(env.data);
+    };
+  });
+  return controller;
+}
+
+/* ---------- relay: invitado (brokers en paralelo, gana el primero) ---------- */
+function guestRelay(code, secretHint, identity, onConn, onError, onPhase) {
+  const cid = "g" + topicHash("two-v4-guest:" + identity).slice(0, 20);
+  const sid = "s" + randHex(6);
+  const discovery = "two4/d/" + topicHash("two-v4-room:" + code);
+  let settled = false, failures = 0, sawBroker = false, winnerAtt = null;
+  const attempts = [];
+  const teardown = except => attempts.forEach(a => { if (a !== except) a.kill(); });
+  relayBrokers().forEach(url => {
+    const reply = "two4/reply/" + randHex(8);
+    const will = secretHint ? {
+      topic: "two4/r/" + secretHint + "/up",
+      payload: envelope(cid, sid, { type: "bye" }), qos: 1,
+    } : null;
+    const client = mqttClient(url, "two-g-" + randHex(6),
+      { reconnect: false, will, connectTimeout: 6000 });
+    const att = { client, timers: [], dead: false,
+      kill() { this.dead = true; this.timers.forEach(clearTimeout); client.close(); } };
+    attempts.push(att);
+    const fail = () => {
+      if (att.dead || settled) return;
+      att.kill(); failures++;
+      if (failures >= attempts.length) {
+        settled = true;
+        onError(sawBroker ? "peer-unavailable" : "relay-down");
+      }
+    };
+    const deadline = setTimeout(fail, secretHint ? 6000 : 6500);
+    att.timers.push(deadline);
+    let secret = secretHint || null, conn = null;
+    const seenIds = new Set();
+    const joinChannel = () => {
+      const all = "two4/r/" + secret + "/all";
+      const mine = "two4/r/" + secret + "/down/" + cid;
+      client.subscribe(all); client.subscribe(mine);
+      conn = { id: "mqtt:" + cid + ":" + sid, viaRelay: true, _onData: null, _onClose: null,
+        send: d => client.publish("two4/r/" + secret + "/up", envelope(cid, sid, d), 1),
+        close: () => { try { conn.send({ type: "bye" }); } catch (e) {} att.kill(); } };
+      settled = true; winnerAtt = att; clearTimeout(deadline);
+      teardown(att);
+      onPhase && onPhase("connected");
+      onConn(conn);
+    };
+    client.onConnect = () => {
+      sawBroker = true;
+      onPhase && onPhase("relay");
+      if (secret) { joinChannel(); return; }
+      client.subscribe(reply);
+      const ask = () => client.publish(discovery,
+        JSON.stringify({ kind: "find", from: cid, reply }), 1);
+      ask();
+      att.timers.push(setTimeout(ask, 1200), setTimeout(ask, 2600),
+        setTimeout(ask, 4200));
+    };
+    client.onClose = () => {
+      if (conn && !att.dead) { att.dead = true; conn._onClose && conn._onClose(); }
+      else fail();
+    };
+    client.onMessage = (topic, payload) => {
+      if (att.dead || payload.length > 65536) return;
+      if (!secret && topic === reply) {
+        let m; try { m = JSON.parse(payload); } catch (e) { return; }
+        if (m && m.kind === "room" && typeof m.secret === "string" &&
+            /^[a-f0-9]{16,64}$/.test(m.secret)) {
+          secret = m.secret;
+          if (!settled) joinChannel();
+        }
+        return;
+      }
+      if (!conn) return;
+      const env = parseEnvelope(payload, 65536);
+      if (!env || env.from !== "host") return;
+      if (seenIds.has(env.id)) return;
+      seenIds.add(env.id); if (seenIds.size > 600) seenIds.delete(seenIds.values().next().value);
+      if (env.data.type === "__bye") {
+        if (env.data.sid === sid && !att.dead) {
+          // pequeña espera: el «host-left» viaja por otro topic y puede
+          // llegar después; si llega, joinRoom ya no reconectará
+          att.dead = true;
+          setTimeout(() => { client.close(); conn._onClose && conn._onClose(); }, 600);
+        }
+        return;
+      }
+      if (conn._onData) conn._onData(env.data);
+    };
+  });
+  // teardown de la carrera: mata los intentos perdedores, nunca el ganador
+  return () => { settled = true; attempts.forEach(a => { if (a !== winnerAtt) a.kill(); }); };
+}
+
+/* ---------- PeerJS directo (vía secundaria) ---------- */
+function hostPeer(code, onConn, onReady, onError) {
+  if (typeof Peer === "undefined") { onError("no-peerjs"); return null; }
+  const peer = new Peer(PEER_PREFIX + code.toLowerCase(), peerOptions());
+  let ready = false;
+  peer.on("open", () => { ready = true; onReady(); });
+  peer.on("connection", c => { c.on("open", () => { if (activePeer === peer) onConn(wrapPeerConn(c)); }); });
+  peer.on("disconnected", () => { try { peer.reconnect(); } catch (e) {} });
+  peer.on("error", err => {
+    const type = err.type || String(err);
+    if (!ready || type === "unavailable-id") onError(type);
+  });
+  return peer;
+}
+function guestPeer(code, onConn, onError, onPhase) {
+  if (typeof Peer === "undefined") { onError("no-peerjs"); return () => {}; }
+  onPhase && onPhase("signaling");
+  const peer = new Peer(peerOptions());
+  let done = false, won = false;
+  const fail = type => { if (!done) { done = true; clearTimeout(timeout); onError(type); } };
+  const timeout = setTimeout(() => fail("timeout"), 9000);
+  peer.on("open", () => {
+    if (done) return;
+    onPhase && onPhase("host");
+    const c = peer.connect(PEER_PREFIX + code.toLowerCase(), { reliable: true });
+    c.on("open", () => {
+      if (done) return;
+      done = true; won = true; clearTimeout(timeout);
+      onPhase && onPhase("connected");
+      onConn(wrapPeerConn(c));
+    });
+    c.on("error", err => fail(err.type || String(err)));
+  });
+  peer.on("error", err => fail(err.type || String(err)));
+  return () => { if (won) return; done = true; clearTimeout(timeout); try { peer.destroy(); } catch (e) {} };
+}
+
+/* ---------- transporte anfitrión: relay + directo a la vez ---------- */
+function hostTransport(code, secret, onConn, onReady, onError, opts = {}) {
   if (TRANSPORT === "sim") {
     activeBC = new BroadcastChannel("two-sim-" + code);
     const conns = {};
@@ -1178,23 +1592,34 @@ function hostTransport(code, onConn, onReady, onError) {
     };
     onReady(); return;
   }
-  if (typeof Peer === "undefined") { onError("no-peerjs"); return; }
-  const peer = new Peer(PEER_PREFIX + code.toLowerCase(), peerOptions());
-  activePeer = peer;
-  let ready = false;
-  peer.on("open", () => { ready = true; onReady(); });
-  peer.on("connection", c => { c.on("open", () => { if (activePeer === peer) onConn(wrapPeerConn(c)); }); });
-  peer.on("disconnected", () => { try { peer.reconnect(); } catch (e) {} });
-  peer.on("error", err => {
-    const type = err.type || String(err);
-    if (!ready || type === "unavailable-id") onError(type);
-    else if (type === "network" || type === "server-error" || type === "socket-error" || type === "socket-closed")
-      onlineStatus("Conexión con el servidor de salas interrumpida; reconectando…", "error");
-  });
+  let relayReady = false, peerReady = false, readyFired = false, failed = false;
+  const maybeReady = () => {
+    if (!readyFired && !failed && (relayReady || peerReady)) { readyFired = true; onReady(); }
+  };
+  const collide = () => {
+    if (readyFired || failed || opts.restore) return; // al recuperar, el relay manda
+    failed = true; onError("unavailable-id");
+  };
+  if (TRANSPORT !== "peer") {
+    activeRelay = hostRelay(code, secret, onConn,
+      () => { relayReady = true; maybeReady(); }, collide);
+  }
+  if (TRANSPORT !== "relay") {
+    activePeer = hostPeer(code, onConn,
+      () => { peerReady = true; maybeReady(); },
+      err => {
+        if (err === "unavailable-id") collide();
+        else if (!relayReady && TRANSPORT === "peer") { failed = true; onError(err); }
+        // si el relay está en pie, un fallo de PeerJS no tumba la sala
+      });
+  }
+  // si en 12 s no hay ninguna vía, error claro (createRoom reintenta)
+  onlineLater(() => {
+    if (!readyFired && !failed) { failed = true; onError("network"); }
+  }, 9000);
 }
-/* Un intento de unión. onPhase(fase) para mensajes; onConn(conn) si abre;
-   onError(tipo) si falla. El llamador decide reintentos. */
-function guestTransport(code, onConn, onError, onPhase) {
+/* Un intento de unión: relay y directo en carrera; gana el primero. */
+function guestTransport(code, secretHint, identity, onConn, onError, onPhase) {
   if (TRANSPORT === "sim") {
     const myId = "g" + Math.random().toString(36).slice(2, 9);
     activeBC = new BroadcastChannel("two-sim-" + code);
@@ -1206,30 +1631,38 @@ function guestTransport(code, onConn, onError, onPhase) {
       if (m.data && m.data.type === "__bye") { conn._onClose && conn._onClose(); return; }
       if (conn._onData) conn._onData(m.data);
     };
-    conn.send({ type: "__hello" }); // antes de onConn: el anfitrión registra la conexión
+    guestVia = "sim";
+    conn.send({ type: "__hello" });
     onConn(conn);
     return;
   }
-  if (typeof Peer === "undefined") { onError("no-peerjs"); return; }
-  onPhase && onPhase("signaling");
-  const peer = new Peer(peerOptions());
-  activePeer = peer;
-  let done = false;
-  const fail = type => { if (!done) { done = true; clearTimeout(timeout); onError(type); } };
-  const timeout = setTimeout(() => fail("timeout"), 14000);
-  peer.on("open", () => {
-    if (done) return;
-    onPhase && onPhase("host");
-    const c = peer.connect(PEER_PREFIX + code.toLowerCase(), { reliable: true });
-    c.on("open", () => {
-      if (done) return;
-      done = true; clearTimeout(timeout);
-      onPhase && onPhase("connected");
-      onConn(wrapPeerConn(c));
-    });
-    c.on("error", err => fail(err.type || String(err)));
-  });
-  peer.on("error", err => fail(err.type || String(err)));
+  let settled = false;
+  const errors = [];
+  const teardowns = [];
+  const expected = (TRANSPORT === "relay" || TRANSPORT === "peer") ? 1 : 2;
+  const win = (conn, via) => {
+    if (settled) { try { conn.close(); } catch (e) {} return; }
+    settled = true; guestVia = via;
+    teardowns.forEach(t => { try { t(); } catch (e) {} });
+    onConn(conn);
+  };
+  const lose = err => {
+    if (settled) return;
+    errors.push(err);
+    if (errors.length >= expected) {
+      settled = true;
+      const best = errors.includes("peer-unavailable") ? "peer-unavailable"
+        : errors.includes("relay-down") && errors.length === 1 ? "network"
+        : errors[0];
+      onError(best);
+    }
+  };
+  if (TRANSPORT !== "peer")
+    teardowns.push(guestRelay(code, secretHint, identity,
+      conn => win(conn, "relay"), lose, onPhase));
+  if (TRANSPORT !== "relay")
+    teardowns.push(guestPeer(code, conn => win(conn, "peer"), lose, onPhase));
+  activeGuestRace = () => { settled = true; teardowns.forEach(t => { try { t(); } catch (e) {} }); };
 }
 
 /* ================= ONLINE: SALAS ================= */
@@ -1278,9 +1711,11 @@ function createRoom(opts = {}) {
     G = lobbyState([{ name, color: PLAYER_COLORS[0], isBot: false, node: "center",
       wedges: [false,false,false,false,false,false], connected: true, token: myToken() }],
       opts.code || genCode(), timer, $("#onlineMode").value);
+    G.roomSecret = randHex(12);
   } else {
     G.players.forEach((p, i) => { p.connected = i === 0; });
     if (!G.roomCode) G.roomCode = genCode();
+    if (!G.roomSecret) G.roomSecret = randHex(12);
   }
   setOnlineBusy(true);
   let attempts = 0;
@@ -1288,7 +1723,7 @@ function createRoom(opts = {}) {
     if (gen !== onlineGen) return;
     attempts++;
     onlineStatus(attempts > 1 ? "Reintentando crear la sala…" : "Creando sala…");
-    hostTransport(G.roomCode, conn => {
+    hostTransport(G.roomCode, G.roomSecret, conn => {
       const entry = { conn, playerIndex: null, lastSeen: Date.now(), closed: false };
       hostConns.set(conn.id, entry);
       conn._onData = msg => { entry.lastSeen = Date.now(); handleGuestMsg(entry, msg); };
@@ -1304,11 +1739,14 @@ function createRoom(opts = {}) {
     }, err => {
       if (gen !== onlineGen) return;
       if (activePeer) { try { activePeer.destroy(); } catch (e) {} activePeer = null; }
+      if (activeRelay) { try { activeRelay.close(); } catch (e) {} activeRelay = null; }
+      hostConns.forEach(({ conn }) => { try { conn.close && conn.close(); } catch (e) {} });
+      hostConns = new Map();
       if (err === "unavailable-id" && attempts < 6 && !opts.restore) {
-        G.roomCode = genCode();
+        G.roomCode = genCode(); G.roomSecret = randHex(12);
         onlineStatus("Ese código ya existía, generando otro…");
         onlineLater(attempt, 300);
-      } else if ((err === "network" || err === "server-error" || err === "socket-error") && attempts < 4) {
+      } else if ((err === "network" || err === "server-error" || err === "socket-error") && attempts < 3) {
         onlineStatus("El servidor de salas no responde; reintentando (" + attempts + "/3)…", "error");
         onlineLater(attempt, 1500 * attempts);
       } else {
@@ -1318,7 +1756,7 @@ function createRoom(opts = {}) {
           : "No se pudo crear la sala (" + err + "). Pulsa «Crear sala» para reintentarlo.", "error");
       }
       render();
-    });
+    }, { restore: !!opts.restore });
     render();
   };
   attempt();
@@ -1349,7 +1787,7 @@ function reindexConns() {
   entries.forEach((entry, k) => {
     entry.playerIndex = k + 1;
     entry.conn.send({ type: "welcome", index: k + 1, name: G.players[k + 1].name,
-      token: G.players[k + 1].token, state: publicState() });
+      token: G.players[k + 1].token, roomSecret: G.roomSecret, state: publicState() });
   });
 }
 function handleGuestMsg(entry, msg) {
@@ -1358,7 +1796,13 @@ function handleGuestMsg(entry, msg) {
   if (msg.type === "pong") return;
   if (msg.type === "bye") { handleGuestGone(entry); return; }
   if (msg.type === "hello") {
-    if (entry.playerIndex != null) return; // doble hello: ignorar
+    if (entry.playerIndex != null) {
+      // hello repetido (p. ej. el welcome se perdió en el relay): reenviar
+      const p = G.players[entry.playerIndex];
+      if (p) entry.conn.send({ type: "welcome", index: entry.playerIndex, name: p.name,
+        token: p.token, roomSecret: G.roomSecret, state: publicState() });
+      return;
+    }
     let name = cleanName(msg.name, "Jugador");
     const token = String(msg.token || "").slice(0, 40) || null;
     // reconexión: primero por token, luego por nombre desconectado
@@ -1379,7 +1823,7 @@ function handleGuestMsg(entry, msg) {
       if (token) G.players[idx].token = token;
       if (G.started) log(`🔁 ${G.players[idx].name} se ha reconectado.`);
       entry.conn.send({ type: "welcome", index: idx, name: G.players[idx].name,
-        token: G.players[idx].token, state: publicState() });
+        token: G.players[idx].token, roomSecret: G.roomSecret, state: publicState() });
       if (G.started) afterChange(); else { broadcast({ type: "state", state: publicState() }); render(); }
       return;
     }
@@ -1402,7 +1846,7 @@ function handleGuestMsg(entry, msg) {
     G.players.push({ name, color: PLAYER_COLORS[idx % 6], isBot: false, node: "center",
       wedges: [false,false,false,false,false,false], connected: true, token });
     entry.playerIndex = idx;
-    entry.conn.send({ type: "welcome", index: idx, name, token, state: publicState() });
+    entry.conn.send({ type: "welcome", index: idx, name, token, roomSecret: G.roomSecret, state: publicState() });
     broadcast({ type: "state", state: publicState() });
     render();
   } else if (msg.type === "action" && entry.playerIndex != null && msg.action && typeof msg.action === "object") {
@@ -1411,7 +1855,8 @@ function handleGuestMsg(entry, msg) {
 }
 const JOIN_PHASES = {
   signaling: "Conectando con el servidor de salas…",
-  host: "Buscando al anfitrión y estableciendo conexión directa…",
+  host: "Buscando al anfitrión…",
+  relay: "Conectando por la vía de respaldo…",
   connected: "Conexión establecida, entrando en la sala…",
 };
 function joinRoom(code, opts = {}) {
@@ -1424,14 +1869,17 @@ function joinRoom(code, opts = {}) {
   const name = cleanName(opts.name || $("#onlineName").value, "Jugador 1");
   storeSet("two-online-name", name);
   role = "guest";
-  let savedToken = null;
+  let savedToken = null, savedSecret = null;
   try { const gs = JSON.parse(storeGet("two-guest-session") || "null");
-    if (gs && gs.code === code) savedToken = gs.token; } catch (e) {}
-  guestSession = { code, name, token: opts.token || savedToken || myToken() };
+    if (gs && gs.code === code) { savedToken = gs.token; savedSecret = gs.secret; } } catch (e) {}
+  try { const ks = JSON.parse(storeGet("two-guest-secret") || "null");
+    if (ks && ks.code === code && ks.secret) savedSecret = ks.secret; } catch (e) {}
+  guestSession = { code, name, token: opts.token || savedToken || myToken(),
+    secret: opts.secret || savedSecret || null };
   storeSet("two-guest-session", JSON.stringify(guestSession));
   setOnlineBusy(true);
   let attempt = 0;
-  const maxAttempts = TRANSPORT === "sim" ? 1 : 4;
+  const maxAttempts = TRANSPORT === "sim" ? 1 : 2;
   const tryOnce = () => {
     if (gen !== onlineGen || leavingRoom) return;
     attempt++;
@@ -1441,11 +1889,14 @@ function joinRoom(code, opts = {}) {
     }, TRANSPORT === "sim" ? 6000 : 10000);
     const failAttempt = err => {
       clearTimeout(welcomeTimer);
+      if (err === "no-welcome" && guestSession) guestSession.secret = null; // secreto caducado: redescubrir
       if (gen !== onlineGen || leavingRoom) return;
+      if (activeGuestRace) { try { activeGuestRace(); } catch (e) {} activeGuestRace = null; }
       if (activePeer) { try { activePeer.destroy(); } catch (e) {} activePeer = null; }
       if (activeBC) { try { activeBC.close(); } catch (e) {} activeBC = null; }
+      if (guestConn) { try { guestConn.close && guestConn.close(); } catch (e) {} }
       guestConn = null;
-      const retryable = ["timeout", "peer-unavailable", "network", "server-error",
+      const retryable = ["timeout", "network", "server-error",
         "socket-error", "socket-closed", "no-welcome", "webrtc"].includes(err);
       if (retryable && attempt < maxAttempts) {
         onlineStatus("No se pudo conectar (" + attempt + "/" + maxAttempts + "). Reintentando…", "error");
@@ -1455,7 +1906,7 @@ function joinRoom(code, opts = {}) {
       setOnlineBusy(false);
       const msgs = {
         "peer-unavailable": "No existe ninguna sala con ese código (o el anfitrión cerró la pestaña). Revisa el código y pulsa «Unirse» para reintentarlo.",
-        "timeout": "La sala no responde tras varios intentos. Revisa el código y que el anfitrión tenga la pestaña abierta; si estáis en redes móviles distintas, probad a que uno cambie a Wi-Fi (o al revés) y pulsa «Unirse» otra vez.",
+        "timeout": "La sala no responde tras varios intentos. Revisa el código y que el anfitrión tenga la pestaña abierta, y pulsa «Unirse» otra vez.",
         "no-welcome": "Se contactó con la sala pero no respondió al entrar. Pulsa «Unirse» para reintentarlo.",
         "network": "Sin conexión con el servidor de salas. Revisa tu internet y pulsa «Unirse» otra vez.",
         "server-error": "El servidor de salas no responde ahora mismo. Espera un momento y pulsa «Unirse» otra vez.",
@@ -1463,7 +1914,7 @@ function joinRoom(code, opts = {}) {
       };
       onlineStatus(msgs[err] || ("No se pudo conectar (" + err + "). Pulsa «Unirse» para reintentarlo."), "error");
     };
-    guestTransport(code, conn => {
+    guestTransport(code, guestSession.secret, guestSession.token, conn => {
       if (gen !== onlineGen) return;
       guestConn = conn;
       let lastHostSeen = Date.now();
@@ -1488,6 +1939,7 @@ function joinRoom(code, opts = {}) {
           welcomed = true; clearTimeout(welcomeTimer);
           myIndex = msg.index; guestOnState(msg.state);
           if (msg.name) guestSession.name = msg.name;
+          if (msg.roomSecret) guestSession.secret = msg.roomSecret;
           storeSet("two-guest-session", JSON.stringify(guestSession));
           setOnlineBusy(false);
           onlineStatus(G.started ? "¡Reconectado a la partida!" : "Dentro de la sala. Esperando al anfitrión…", "ok");
@@ -1501,9 +1953,15 @@ function joinRoom(code, opts = {}) {
         onGuestConnLost();
       };
       conn.send({ type: "hello", name: guestSession.name, token: guestSession.token });
+      // el primer welcome puede perderse si la suscripción al canal aún no
+      // estaba activa en el broker: repetir hello hasta entrar (idempotente)
+      const helloRetry = setInterval(() => {
+        if (welcomed || gen !== onlineGen || leavingRoom) { clearInterval(helloRetry); return; }
+        conn.send({ type: "hello", name: guestSession.name, token: guestSession.token });
+      }, 1500);
     }, failAttempt, phase => {
       if (gen === onlineGen)
-        onlineStatus(JOIN_PHASES[phase] + (attempt > 1 ? " (intento " + attempt + ")" : ""));
+        if (JOIN_PHASES[phase]) onlineStatus(JOIN_PHASES[phase] + (attempt > 1 ? " (intento " + attempt + ")" : ""));
     });
   };
   const onGuestConnLost = () => {
@@ -2060,7 +2518,8 @@ function initUI() {
   $("#leaveGameBtn").onclick = leaveRoom;
   $("#copyLinkBtn").onclick = async () => {
     if (!G || !G.roomCode) return;
-    const url = location.origin + location.pathname + "?code=" + G.roomCode;
+    const url = location.origin + location.pathname + "?code=" + G.roomCode +
+      (G.roomSecret ? "&k=" + G.roomSecret : "");
     try { await navigator.clipboard.writeText(url); onlineStatus("Enlace de invitación copiado 👇", "ok"); }
     catch (e) { onlineStatus("Enlace de invitación: " + url); }
   };
@@ -2145,6 +2604,10 @@ function initUI() {
   if (codeParam) {
     document.querySelector('[data-tab="online"]').click();
     $("#joinCode").value = codeParam.toUpperCase().slice(0, 6);
+    const kParam = new URLSearchParams(location.search).get("k");
+    if (kParam && /^[a-f0-9]{16,64}$/.test(kParam))
+      storeSet("two-guest-secret", JSON.stringify(
+        { code: sanitizeCode(codeParam), secret: kParam }));
   }
   render();
 }
@@ -2155,6 +2618,7 @@ const DEBUG = TRANSPORT === "sim" || new URLSearchParams(location.search).get("d
 window.TWO = {
   categories: CATEGORIES, nodes: NODES, edges: EDGES, destinations,
   state: () => G, role: () => role, myIndex: () => myIndex,
+  onlineInfo: () => ({ via: guestVia, relayBrokers: activeRelay ? activeRelay.readyCount() : 0, transport: TRANSPORT }),
   ...(DEBUG ? { bank: BANK, forceDice: (...vals) => { forcedDice.push(...vals); } } : {}),
   dispatch: action => dispatch(action, myActor()),
   startLocal: (names, timer = 0, answerMode = "classic") => {
