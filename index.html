@@ -1,0 +1,1344 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Trivial Web Online — juego de mesa de quesitos</title>
+<meta name="description" content="Juego de mesa de preguntas tipo rueda con 6 categorías y quesitos: local, contra bots u online con salas por código.">
+<style>*{box-sizing:border-box}
+:root{
+  --felt:#14532d; --felt2:#0f4023; --cream:#fff8ea; --ink:#1f2430; --panel:#fffdf6;
+  --accent:#b45309; --accent2:#92400e; --line:#e7dcc3; --muted:#6b7280;
+}
+html,body{margin:0;padding:0}
+body{
+  font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(255,255,255,.10), rgba(0,0,0,.28) 75%),
+    repeating-linear-gradient(45deg, rgba(255,255,255,.015) 0 3px, transparent 3px 6px),
+    var(--felt);
+  color:var(--ink); min-height:100vh;
+}
+.hidden{display:none !important}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 18px;color:var(--cream)}
+.brand{display:flex;align-items:center;gap:12px}
+.brand-pie{width:44px;height:44px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+.brand h1{margin:0;font-family:Georgia,"Times New Roman",serif;font-size:clamp(20px,3.4vw,30px);letter-spacing:.4px;text-shadow:0 2px 4px rgba(0,0,0,.45)}
+.brand p{margin:0;font-size:13px;opacity:.88}
+.top-actions{display:flex;gap:8px}
+.icon-btn{background:rgba(255,248,234,.14);color:var(--cream);border:1px solid rgba(255,248,234,.45);
+  border-radius:10px;padding:8px 12px;font-size:16px;cursor:pointer}
+.icon-btn:hover{background:rgba(255,248,234,.28)}
+.icon-btn.wide{font-size:14px;font-weight:600}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:18px;padding:6px 18px 14px;max-width:1500px;margin:0 auto;align-items:start}
+.board-wrap{position:relative;display:flex;justify-content:center}
+#boardHolder{width:min(100%,calc(100vh - 150px));min-width:280px}
+#boardHolder svg{width:100%;height:auto;display:block;filter:drop-shadow(0 14px 28px rgba(0,0,0,.45))}
+.turn-banner{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);background:rgba(20,24,32,.88);
+  color:#fff;padding:8px 18px;border-radius:999px;font-weight:700;font-size:15px;white-space:nowrap;max-width:96%;overflow:hidden;text-overflow:ellipsis}
+.panel{background:var(--panel);border-radius:16px;padding:16px;box-shadow:0 12px 30px rgba(0,0,0,.35);border:1px solid var(--line)}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:12px}
+.tab{padding:10px 4px;border:2px solid var(--line);background:#fff;border-radius:10px;font-weight:700;cursor:pointer;font-size:15px}
+.tab.active{border-color:var(--accent);background:#fef3c7;color:var(--accent2)}
+.hint{color:var(--muted);font-size:14px;margin:4px 0 12px}
+.field{display:block;font-weight:600;font-size:14px;margin:10px 0}
+.field input,.field select{display:block;width:100%;margin-top:5px;padding:10px;border:1.5px solid #d6cba8;border-radius:9px;font-size:16px;background:#fff}
+.player-row{display:flex;gap:8px;align-items:center;margin:7px 0}
+.player-row input[type=text]{flex:1;padding:9px;border:1.5px solid #d6cba8;border-radius:9px;font-size:15px;min-width:0}
+.player-row input[type=color]{width:46px;height:40px;border:1.5px solid #d6cba8;border-radius:9px;padding:2px;background:#fff;cursor:pointer}
+button.primary{background:var(--accent);color:#fff;border:none;border-radius:11px;padding:11px 18px;font-weight:800;font-size:16px;cursor:pointer;box-shadow:0 3px 0 var(--accent2)}
+button.primary:hover{filter:brightness(1.08)}
+button.primary:active{transform:translateY(2px);box-shadow:0 1px 0 var(--accent2)}
+button.primary:disabled{opacity:.45;cursor:not-allowed;transform:none}
+button.big{width:100%;padding:14px;font-size:17px;margin-top:12px}
+button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);background:#fff;cursor:pointer;font-weight:700}
+.or{text-align:center;color:var(--muted);margin:14px 0 8px;font-size:14px}
+.join-row{display:flex;gap:8px}
+.join-row input{flex:1;padding:11px;border:1.5px solid #d6cba8;border-radius:9px;font-size:17px;letter-spacing:3px;text-transform:uppercase;min-width:0}
+#chatInput{letter-spacing:0;text-transform:none;font-size:15px}
+.status{margin-top:10px;font-size:14px;min-height:20px}
+.status.error{color:#b91c1c;font-weight:700}
+.status.ok{color:#166534;font-weight:700}
+.room-code{background:#fef3c7;border:2px dashed var(--accent);border-radius:12px;padding:12px;text-align:center;font-size:17px;margin-top:12px}
+.room-code strong{font-size:26px;letter-spacing:5px}
+.lobby-players{list-style:none;padding:0;margin:12px 0}
+.lobby-players li{padding:8px 12px;background:#fff;border:1px solid var(--line);border-radius:9px;margin:6px 0;font-weight:600}
+.cats-legend{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:16px}
+.cat-chip{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;background:#fff;border:1px solid var(--line);border-radius:9px;padding:7px 9px}
+.cat-dot{width:16px;height:16px;border-radius:5px;flex:none;border:1px solid rgba(0,0,0,.25)}
+.fineprint{color:var(--muted);font-size:12.5px;text-align:center;margin:12px 0 0}
+/* ---- game ---- */
+#playersBar{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin-bottom:12px}
+.pcard{border:2px solid var(--line);border-radius:12px;padding:8px;background:#fff;text-align:center;position:relative}
+.pcard.turn{border-color:var(--accent);background:#fffbeb;box-shadow:0 0 0 3px rgba(180,83,9,.18)}
+.pcard .pname{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard .ptag{font-size:11px;color:var(--muted);font-weight:700}
+.pcard svg{width:52px;height:52px}
+.pcard .offline{color:#b91c1c}
+#actionBox{text-align:center;padding:6px 0 2px}
+.action-title{font-size:17px;font-weight:800;margin:6px 0}
+.action-sub{color:var(--muted);font-size:14px;margin:4px 0 10px}
+.dice-scene{display:flex;justify-content:center;margin:10px 0}
+.dice{width:74px;height:74px;background:#fff;border-radius:16px;border:2px solid #d6cba8;
+  box-shadow:0 6px 14px rgba(0,0,0,.25), inset 0 -6px 10px rgba(0,0,0,.08);
+  display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:11px;gap:2px}
+.dice.rolling{animation:roll .55s ease-in-out}
+@keyframes roll{0%{transform:rotate(0) scale(1)}30%{transform:rotate(160deg) scale(1.18)}60%{transform:rotate(290deg) scale(.94)}100%{transform:rotate(360deg) scale(1)}}
+.pip{border-radius:50%;align-self:center;justify-self:center;width:15px;height:15px}
+.pip.on{background:#1f2430;box-shadow:inset 0 2px 3px rgba(255,255,255,.35)}
+.dest-list{display:flex;flex-wrap:wrap;gap:7px;justify-content:center;margin:8px 0}
+.dest-btn{border:2px solid rgba(0,0,0,.2);color:#fff;font-weight:800;border-radius:999px;padding:8px 13px;cursor:pointer;font-size:13.5px;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+.dest-btn:hover{filter:brightness(1.12)}
+.cat-pick{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.cat-pick button{border:none;color:#fff;font-weight:800;border-radius:11px;padding:13px 8px;cursor:pointer;font-size:14.5px;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.cat-pick button:hover{filter:brightness(1.12)}
+#questionBox{border:2.5px solid var(--line);border-radius:14px;padding:14px;margin-top:10px;background:#fff}
+.q-cat{display:inline-block;color:#fff;font-weight:800;border-radius:999px;padding:5px 13px;font-size:13.5px;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.q-text{font-size:19px;font-weight:700;line-height:1.35;margin:12px 0 14px}
+.q-opts{display:grid;gap:9px}
+.q-opt{text-align:left;padding:13px 14px;border:2px solid #d6cba8;background:#fffdf6;border-radius:11px;font-size:16px;font-weight:600;cursor:pointer}
+.q-opt:hover:not(:disabled){border-color:var(--accent);background:#fffbeb}
+.q-opt:disabled{cursor:default;opacity:.85}
+.q-opt.correct{background:#dcfce7;border-color:#16a34a}
+.q-opt.wrong{background:#fee2e2;border-color:#dc2626}
+.q-opt .key{display:inline-block;background:#1f2430;color:#fff;border-radius:6px;padding:1px 8px;margin-right:9px;font-size:13px}
+.timerbar{height:9px;background:#eee5cd;border-radius:99px;overflow:hidden;margin-bottom:10px}
+.timerbar>div{height:100%;background:#b45309;border-radius:99px;transition:width .2s linear}
+.q-feedback{font-weight:800;font-size:16px;margin-top:12px;text-align:center}
+#chatBox{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+#chatMsgs{max-height:150px;overflow-y:auto;font-size:14px;margin-bottom:8px}
+#chatMsgs div{padding:3px 0}
+#chatMsgs b{color:var(--accent2)}
+#logBox{margin-top:12px;border-top:1px solid var(--line);padding-top:9px;max-height:170px;overflow-y:auto;font-size:13.5px;color:#4b5563}
+#logBox div{padding:2.5px 0;border-bottom:1px dotted #eee2c4}
+.modal{position:fixed;inset:0;background:rgba(10,14,10,.62);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal-card{background:var(--cream);border-radius:18px;padding:24px;max-width:560px;width:100%;box-shadow:0 24px 60px rgba(0,0,0,.5);max-height:90vh;overflow-y:auto}
+.modal-card.center{text-align:center}
+.modal-card h2{font-family:Georgia,serif;margin:4px 0 12px}
+.modal-card li{margin:9px 0;line-height:1.45}
+.trophy{font-size:64px}
+#confettiCanvas{position:fixed;inset:0;pointer-events:none;z-index:60}
+.footer{text-align:center;color:rgba(255,248,234,.75);font-size:12.5px;padding:4px 16px 18px}
+/* ---- board svg ---- */
+.node{cursor:default}
+.node.dest{cursor:pointer}
+.node.dest .node-shape{stroke:#111827;stroke-width:3.5;animation:pulse 0.9s ease-in-out infinite alternate}
+.node.dest:focus{outline:none}
+.node.dest:focus .node-shape{stroke:#f59e0b;stroke-width:5}
+@keyframes pulse{from{filter:brightness(1)}to{filter:brightness(1.45)}}
+.token{transition:none;pointer-events:none}
+@media (max-width:980px){
+  .layout{grid-template-columns:1fr;padding:4px 10px 12px}
+  #boardHolder{width:min(100%,92vw)}
+  .panel{padding:13px}
+  .brand p{display:none}
+  .turn-banner{font-size:13.5px;bottom:4px}
+  .q-text{font-size:17.5px}
+  .q-opt{padding:14px;font-size:16px}
+}
+@media (max-width:560px){
+  .topbar{padding:8px 10px}
+  .brand{gap:8px}
+  .brand-pie{width:34px;height:34px}
+  .brand h1{font-size:19px;white-space:nowrap}
+  .icon-btn{padding:7px 9px;font-size:14px}
+  .icon-btn.wide{font-size:13px}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-pie" viewBox="0 0 40 40" aria-hidden="true">
+      <path d="M20 20 L20 3 A17 17 0 0 1 34.7 11.5 Z" fill="#2563eb"/><path d="M20 20 L34.7 11.5 A17 17 0 0 1 34.7 28.5 Z" fill="#ec4899"/>
+      <path d="M20 20 L34.7 28.5 A17 17 0 0 1 20 37 Z" fill="#eab308"/><path d="M20 20 L20 37 A17 17 0 0 1 5.3 28.5 Z" fill="#9333ea"/>
+      <path d="M20 20 L5.3 28.5 A17 17 0 0 1 5.3 11.5 Z" fill="#16a34a"/><path d="M20 20 L5.3 11.5 A17 17 0 0 1 20 3 Z" fill="#f97316"/>
+      <circle cx="20" cy="20" r="4.5" fill="#fff8ea"/>
+    </svg>
+    <div>
+      <h1>Trivial Web Online</h1>
+      <p>El juego de mesa de quesitos, en tu navegador</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button id="soundBtn" class="icon-btn" title="Sonido sí/no" aria-label="Activar o silenciar sonido">🔊</button>
+    <button id="rulesBtn" class="icon-btn wide" title="Cómo se juega">Reglas</button>
+    <button id="newGameBtn" class="icon-btn wide hidden" title="Volver al menú">Nueva partida</button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="board-wrap" aria-label="Tablero">
+    <div id="boardHolder"></div>
+    <div id="turnBanner" class="turn-banner hidden"></div>
+  </section>
+
+  <aside class="panel">
+    <!-- ============ SETUP ============ -->
+    <div id="setupPanel">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="local" role="tab">👥 Local</button>
+        <button class="tab" data-tab="bots" role="tab">🤖 Bots</button>
+        <button class="tab" data-tab="online" role="tab">🌐 Online</button>
+      </div>
+
+      <div id="tab-local" class="tabpage">
+        <p class="hint">Pasa-y-juega en el mismo dispositivo, de 2 a 6 jugadores.</p>
+        <label class="field">Jugadores
+          <select id="localCount"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
+        </label>
+        <div id="localRows"></div>
+        <label class="field">Temporizador por pregunta
+          <select id="localTimer"><option value="0">Sin límite</option><option value="30">30 segundos</option><option value="60">60 segundos</option></select>
+        </label>
+        <button id="startLocalBtn" class="primary big">▶ Empezar partida local</button>
+      </div>
+
+      <div id="tab-bots" class="tabpage hidden">
+        <p class="hint">Tú contra la máquina. Los bots también persiguen sus quesitos.</p>
+        <label class="field">Tu nombre <input id="botHumanName" maxlength="16" value="Jugador 1"></label>
+        <label class="field">Número de bots
+          <select id="botCount"><option>1</option><option selected>2</option><option>3</option><option selected>4</option><option>5</option></select>
+        </label>
+        <label class="field">Dificultad
+          <select id="botDiff"><option value="0.45">Fácil</option><option value="0.65" selected>Normal</option><option value="0.85">Difícil</option></select>
+        </label>
+        <label class="field">Temporizador por pregunta
+          <select id="botTimer"><option value="0">Sin límite</option><option value="30">30 segundos</option><option value="60">60 segundos</option></select>
+        </label>
+        <button id="startBotsBtn" class="primary big">▶ Jugar contra bots</button>
+      </div>
+
+      <div id="tab-online" class="tabpage hidden">
+        <p class="hint">Salas por código, sin cuentas. El anfitrión crea la sala y pasa el código a sus amigos (2-6 jugadores).</p>
+        <label class="field">Tu nombre <input id="onlineName" maxlength="16" value="Jugador 1"></label>
+        <label class="field">Temporizador por pregunta (anfitrión)
+          <select id="onlineTimer"><option value="0">Sin límite</option><option value="30">30 segundos</option><option value="60">60 segundos</option></select>
+        </label>
+        <button id="createRoomBtn" class="primary big">🏠 Crear sala</button>
+        <div class="or">— o únete a una —</div>
+        <div class="join-row">
+          <input id="joinCode" maxlength="6" placeholder="CÓDIGO" autocomplete="off" autocapitalize="characters">
+          <button id="joinRoomBtn" class="primary">Unirse</button>
+        </div>
+        <div id="onlineStatus" class="status" role="status"></div>
+        <div id="lobbyBox" class="hidden">
+          <div class="room-code">Código de sala: <strong id="roomCodeText"></strong>
+            <button id="copyCodeBtn" class="mini">Copiar</button></div>
+          <ul id="lobbyPlayers" class="lobby-players"></ul>
+          <button id="startOnlineBtn" class="primary big hidden">▶ Empezar partida</button>
+          <p id="lobbyWait" class="hint hidden">Esperando a que el anfitrión empiece…</p>
+        </div>
+      </div>
+
+      <div class="cats-legend" id="catsLegend"></div>
+      <p class="fineprint">360 preguntas propias en español · 6 categorías · consigue los 6 quesitos y acierta la pregunta final en el centro.</p>
+    </div>
+
+    <!-- ============ GAME ============ -->
+    <div id="gamePanel" class="hidden">
+      <div id="playersBar"></div>
+      <div id="actionBox"></div>
+      <div id="questionBox" class="hidden"></div>
+      <div id="chatBox" class="hidden">
+        <div id="chatMsgs"></div>
+        <div class="join-row">
+          <input id="chatInput" maxlength="140" placeholder="Escribe al chat de la sala…">
+          <button id="chatSend" class="primary">Enviar</button>
+        </div>
+      </div>
+      <div id="logBox" aria-label="Registro de la partida"></div>
+    </div>
+  </aside>
+</main>
+
+<div id="rulesModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Reglas">
+  <div class="modal-card">
+    <h2>Cómo se juega</h2>
+    <ul>
+      <li>🎲 En tu turno, tira el dado y elige uno de los destinos iluminados: puedes moverte en cualquier dirección por el anillo y los radios.</li>
+      <li>❓ Al caer en una casilla de color, respondes una pregunta de esa categoría. Si aciertas, sigues tirando. Si fallas, pasa el turno.</li>
+      <li>🧀 Las casillas grandes con estrella al final de cada radio son las de quesito: acertar ahí te da el quesito de esa categoría.</li>
+      <li>↻ Las casillas blancas de «tira otra vez» no tienen pregunta: vuelves a tirar.</li>
+      <li>🏆 Con los 6 quesitos, vuelve al centro con una tirada exacta y acierta la pregunta final (la categoría la eligen tus rivales) para ganar.</li>
+      <li>⌨️ Teclado: <b>Espacio</b> tira el dado, <b>1-4</b> responde, <b>Tab + Enter</b> elige destino.</li>
+    </ul>
+    <button id="closeRulesBtn" class="primary big">Entendido</button>
+  </div>
+</div>
+
+<div id="winModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Fin de la partida">
+  <div class="modal-card center">
+    <div class="trophy">🏆</div>
+    <h2 id="winTitle"></h2>
+    <p id="winText"></p>
+    <button id="winAgainBtn" class="primary big">Jugar otra vez</button>
+  </div>
+</div>
+
+<canvas id="confettiCanvas"></canvas>
+<footer class="footer">Trivial Web Online · juego original de preguntas con mecánicas clásicas de rueda y quesitos · sin cuentas ni registros</footer>
+
+<script>/* PeerJS (https://peerjs.com) — licencia MIT, incrustado para que el online funcione sin CDN. */
+(()=>{function e(e,t,n,r){Object.defineProperty(e,t,{get:n,set:r,enumerable:!0,configurable:!0})}function t(e){return e&&e.__esModule?e.default:e}class n{constructor(){this.chunkedMTU=16300,this._dataCount=1,this.chunk=e=>{let t=[],n=e.byteLength,r=Math.ceil(n/this.chunkedMTU),i=0,o=0;for(;o<n;){let s=Math.min(n,o+this.chunkedMTU),a=e.slice(o,s),c={__peerData:this._dataCount,n:i,data:a,total:r};t.push(c),o=s,i++}return this._dataCount++,t}}}class r{append_buffer(e){this.flush(),this._parts.push(e)}append(e){this._pieces.push(e)}flush(){if(this._pieces.length>0){let e=new Uint8Array(this._pieces);this._parts.push(e),this._pieces=[]}}toArrayBuffer(){let e=[];for(let t of this._parts)e.push(t);return function(e){let t=0;for(let n of e)t+=n.byteLength;let n=new Uint8Array(t),r=0;for(let t of e){let e=new Uint8Array(t.buffer,t.byteOffset,t.byteLength);n.set(e,r),r+=t.byteLength}return n}(e).buffer}constructor(){this.encoder=new TextEncoder,this._pieces=[],this._parts=[]}}function i(e){return new s(e).unpack()}function o(e){let t=new a,n=t.pack(e);return n instanceof Promise?n.then(()=>t.getBuffer()):t.getBuffer()}class s{unpack(){let e;let t=this.unpack_uint8();if(t<128)return t;if((224^t)<32)return(224^t)-32;if((e=160^t)<=15)return this.unpack_raw(e);if((e=176^t)<=15)return this.unpack_string(e);if((e=144^t)<=15)return this.unpack_array(e);if((e=128^t)<=15)return this.unpack_map(e);switch(t){case 192:return null;case 193:case 212:case 213:case 214:case 215:return;case 194:return!1;case 195:return!0;case 202:return this.unpack_float();case 203:return this.unpack_double();case 204:return this.unpack_uint8();case 205:return this.unpack_uint16();case 206:return this.unpack_uint32();case 207:return this.unpack_uint64();case 208:return this.unpack_int8();case 209:return this.unpack_int16();case 210:return this.unpack_int32();case 211:return this.unpack_int64();case 216:return e=this.unpack_uint16(),this.unpack_string(e);case 217:return e=this.unpack_uint32(),this.unpack_string(e);case 218:return e=this.unpack_uint16(),this.unpack_raw(e);case 219:return e=this.unpack_uint32(),this.unpack_raw(e);case 220:return e=this.unpack_uint16(),this.unpack_array(e);case 221:return e=this.unpack_uint32(),this.unpack_array(e);case 222:return e=this.unpack_uint16(),this.unpack_map(e);case 223:return e=this.unpack_uint32(),this.unpack_map(e)}}unpack_uint8(){let e=255&this.dataView[this.index];return this.index++,e}unpack_uint16(){let e=this.read(2),t=(255&e[0])*256+(255&e[1]);return this.index+=2,t}unpack_uint32(){let e=this.read(4),t=((256*e[0]+e[1])*256+e[2])*256+e[3];return this.index+=4,t}unpack_uint64(){let e=this.read(8),t=((((((256*e[0]+e[1])*256+e[2])*256+e[3])*256+e[4])*256+e[5])*256+e[6])*256+e[7];return this.index+=8,t}unpack_int8(){let e=this.unpack_uint8();return e<128?e:e-256}unpack_int16(){let e=this.unpack_uint16();return e<32768?e:e-65536}unpack_int32(){let e=this.unpack_uint32();return e<2147483648?e:e-4294967296}unpack_int64(){let e=this.unpack_uint64();return e<0x7fffffffffffffff?e:e-18446744073709552e3}unpack_raw(e){if(this.length<this.index+e)throw Error(`BinaryPackFailure: index is out of range ${this.index} ${e} ${this.length}`);let t=this.dataBuffer.slice(this.index,this.index+e);return this.index+=e,t}unpack_string(e){let t,n;let r=this.read(e),i=0,o="";for(;i<e;)(t=r[i])<160?(n=t,i++):(192^t)<32?(n=(31&t)<<6|63&r[i+1],i+=2):(224^t)<16?(n=(15&t)<<12|(63&r[i+1])<<6|63&r[i+2],i+=3):(n=(7&t)<<18|(63&r[i+1])<<12|(63&r[i+2])<<6|63&r[i+3],i+=4),o+=String.fromCodePoint(n);return this.index+=e,o}unpack_array(e){let t=Array(e);for(let n=0;n<e;n++)t[n]=this.unpack();return t}unpack_map(e){let t={};for(let n=0;n<e;n++)t[this.unpack()]=this.unpack();return t}unpack_float(){let e=this.unpack_uint32();return(0==e>>31?1:-1)*(8388607&e|8388608)*2**((e>>23&255)-127-23)}unpack_double(){let e=this.unpack_uint32(),t=this.unpack_uint32(),n=(e>>20&2047)-1023;return(0==e>>31?1:-1)*((1048575&e|1048576)*2**(n-20)+t*2**(n-52))}read(e){let t=this.index;if(t+e<=this.length)return this.dataView.subarray(t,t+e);throw Error("BinaryPackFailure: read index out of range")}constructor(e){this.index=0,this.dataBuffer=e,this.dataView=new Uint8Array(this.dataBuffer),this.length=this.dataBuffer.byteLength}}class a{getBuffer(){return this._bufferBuilder.toArrayBuffer()}pack(e){if("string"==typeof e)this.pack_string(e);else if("number"==typeof e)Math.floor(e)===e?this.pack_integer(e):this.pack_double(e);else if("boolean"==typeof e)!0===e?this._bufferBuilder.append(195):!1===e&&this._bufferBuilder.append(194);else if(void 0===e)this._bufferBuilder.append(192);else if("object"==typeof e){if(null===e)this._bufferBuilder.append(192);else{let t=e.constructor;if(e instanceof Array){let t=this.pack_array(e);if(t instanceof Promise)return t.then(()=>this._bufferBuilder.flush())}else if(e instanceof ArrayBuffer)this.pack_bin(new Uint8Array(e));else if("BYTES_PER_ELEMENT"in e)this.pack_bin(new Uint8Array(e.buffer,e.byteOffset,e.byteLength));else if(e instanceof Date)this.pack_string(e.toString());else if(e instanceof Blob)return e.arrayBuffer().then(e=>{this.pack_bin(new Uint8Array(e)),this._bufferBuilder.flush()});else if(t==Object||t.toString().startsWith("class")){let t=this.pack_object(e);if(t instanceof Promise)return t.then(()=>this._bufferBuilder.flush())}else throw Error(`Type "${t.toString()}" not yet supported`)}}else throw Error(`Type "${typeof e}" not yet supported`);this._bufferBuilder.flush()}pack_bin(e){let t=e.length;if(t<=15)this.pack_uint8(160+t);else if(t<=65535)this._bufferBuilder.append(218),this.pack_uint16(t);else if(t<=4294967295)this._bufferBuilder.append(219),this.pack_uint32(t);else throw Error("Invalid length");this._bufferBuilder.append_buffer(e)}pack_string(e){let t=this._textEncoder.encode(e),n=t.length;if(n<=15)this.pack_uint8(176+n);else if(n<=65535)this._bufferBuilder.append(216),this.pack_uint16(n);else if(n<=4294967295)this._bufferBuilder.append(217),this.pack_uint32(n);else throw Error("Invalid length");this._bufferBuilder.append_buffer(t)}pack_array(e){let t=e.length;if(t<=15)this.pack_uint8(144+t);else if(t<=65535)this._bufferBuilder.append(220),this.pack_uint16(t);else if(t<=4294967295)this._bufferBuilder.append(221),this.pack_uint32(t);else throw Error("Invalid length");let n=r=>{if(r<t){let t=this.pack(e[r]);return t instanceof Promise?t.then(()=>n(r+1)):n(r+1)}};return n(0)}pack_integer(e){if(e>=-32&&e<=127)this._bufferBuilder.append(255&e);else if(e>=0&&e<=255)this._bufferBuilder.append(204),this.pack_uint8(e);else if(e>=-128&&e<=127)this._bufferBuilder.append(208),this.pack_int8(e);else if(e>=0&&e<=65535)this._bufferBuilder.append(205),this.pack_uint16(e);else if(e>=-32768&&e<=32767)this._bufferBuilder.append(209),this.pack_int16(e);else if(e>=0&&e<=4294967295)this._bufferBuilder.append(206),this.pack_uint32(e);else if(e>=-2147483648&&e<=2147483647)this._bufferBuilder.append(210),this.pack_int32(e);else if(e>=-0x8000000000000000&&e<=0x7fffffffffffffff)this._bufferBuilder.append(211),this.pack_int64(e);else if(e>=0&&e<=18446744073709552e3)this._bufferBuilder.append(207),this.pack_uint64(e);else throw Error("Invalid integer")}pack_double(e){let t=0;e<0&&(t=1,e=-e);let n=Math.floor(Math.log(e)/Math.LN2),r=Math.floor((e/2**n-1)*4503599627370496),i=t<<31|n+1023<<20|r/4294967296&1048575;this._bufferBuilder.append(203),this.pack_int32(i),this.pack_int32(r%4294967296)}pack_object(e){let t=Object.keys(e),n=t.length;if(n<=15)this.pack_uint8(128+n);else if(n<=65535)this._bufferBuilder.append(222),this.pack_uint16(n);else if(n<=4294967295)this._bufferBuilder.append(223),this.pack_uint32(n);else throw Error("Invalid length");let r=n=>{if(n<t.length){let i=t[n];if(e.hasOwnProperty(i)){this.pack(i);let t=this.pack(e[i]);if(t instanceof Promise)return t.then(()=>r(n+1))}return r(n+1)}};return r(0)}pack_uint8(e){this._bufferBuilder.append(e)}pack_uint16(e){this._bufferBuilder.append(e>>8),this._bufferBuilder.append(255&e)}pack_uint32(e){let t=4294967295&e;this._bufferBuilder.append((4278190080&t)>>>24),this._bufferBuilder.append((16711680&t)>>>16),this._bufferBuilder.append((65280&t)>>>8),this._bufferBuilder.append(255&t)}pack_uint64(e){let t=e/4294967296,n=e%4294967296;this._bufferBuilder.append((4278190080&t)>>>24),this._bufferBuilder.append((16711680&t)>>>16),this._bufferBuilder.append((65280&t)>>>8),this._bufferBuilder.append(255&t),this._bufferBuilder.append((4278190080&n)>>>24),this._bufferBuilder.append((16711680&n)>>>16),this._bufferBuilder.append((65280&n)>>>8),this._bufferBuilder.append(255&n)}pack_int8(e){this._bufferBuilder.append(255&e)}pack_int16(e){this._bufferBuilder.append((65280&e)>>8),this._bufferBuilder.append(255&e)}pack_int32(e){this._bufferBuilder.append(e>>>24&255),this._bufferBuilder.append((16711680&e)>>>16),this._bufferBuilder.append((65280&e)>>>8),this._bufferBuilder.append(255&e)}pack_int64(e){let t=Math.floor(e/4294967296),n=e%4294967296;this._bufferBuilder.append((4278190080&t)>>>24),this._bufferBuilder.append((16711680&t)>>>16),this._bufferBuilder.append((65280&t)>>>8),this._bufferBuilder.append(255&t),this._bufferBuilder.append((4278190080&n)>>>24),this._bufferBuilder.append((16711680&n)>>>16),this._bufferBuilder.append((65280&n)>>>8),this._bufferBuilder.append(255&n)}constructor(){this._bufferBuilder=new r,this._textEncoder=new TextEncoder}}let c=!0,l=!0;function p(e,t,n){let r=e.match(t);return r&&r.length>=n&&parseInt(r[n],10)}function d(e,t,n){if(!e.RTCPeerConnection)return;let r=e.RTCPeerConnection.prototype,i=r.addEventListener;r.addEventListener=function(e,r){if(e!==t)return i.apply(this,arguments);let o=e=>{let t=n(e);t&&(r.handleEvent?r.handleEvent(t):r(t))};return this._eventMap=this._eventMap||{},this._eventMap[t]||(this._eventMap[t]=new Map),this._eventMap[t].set(r,o),i.apply(this,[e,o])};let o=r.removeEventListener;r.removeEventListener=function(e,n){if(e!==t||!this._eventMap||!this._eventMap[t]||!this._eventMap[t].has(n))return o.apply(this,arguments);let r=this._eventMap[t].get(n);return this._eventMap[t].delete(n),0===this._eventMap[t].size&&delete this._eventMap[t],0===Object.keys(this._eventMap).length&&delete this._eventMap,o.apply(this,[e,r])},Object.defineProperty(r,"on"+t,{get(){return this["_on"+t]},set(e){this["_on"+t]&&(this.removeEventListener(t,this["_on"+t]),delete this["_on"+t]),e&&this.addEventListener(t,this["_on"+t]=e)},enumerable:!0,configurable:!0})}function h(e){return"boolean"!=typeof e?Error("Argument type: "+typeof e+". Please use a boolean."):(c=e,e?"adapter.js logging disabled":"adapter.js logging enabled")}function u(e){return"boolean"!=typeof e?Error("Argument type: "+typeof e+". Please use a boolean."):(l=!e,"adapter.js deprecation warnings "+(e?"disabled":"enabled"))}function f(){"object"!=typeof window||c||"undefined"==typeof console||"function"!=typeof console.log||console.log.apply(console,arguments)}function m(e,t){l&&console.warn(e+" is deprecated, please use "+t+" instead.")}function g(e){return"[object Object]"===Object.prototype.toString.call(e)}function y(e,t,n){let r=n?"outbound-rtp":"inbound-rtp",i=new Map;if(null===t)return i;let o=[];return e.forEach(e=>{"track"===e.type&&e.trackIdentifier===t.id&&o.push(e)}),o.forEach(t=>{e.forEach(n=>{n.type===r&&n.trackId===t.id&&function e(t,n,r){!n||r.has(n.id)||(r.set(n.id,n),Object.keys(n).forEach(i=>{i.endsWith("Id")?e(t,t.get(n[i]),r):i.endsWith("Ids")&&n[i].forEach(n=>{e(t,t.get(n),r)})}))}(e,n,i)})}),i}var _,C,b,v,k,T,S,R,P,w,E,D,x,I,M,O,j={};function L(e,t){let n=e&&e.navigator;if(!n.mediaDevices)return;let r=function(e){if("object"!=typeof e||e.mandatory||e.optional)return e;let t={};return Object.keys(e).forEach(n=>{if("require"===n||"advanced"===n||"mediaSource"===n)return;let r="object"==typeof e[n]?e[n]:{ideal:e[n]};void 0!==r.exact&&"number"==typeof r.exact&&(r.min=r.max=r.exact);let i=function(e,t){return e?e+t.charAt(0).toUpperCase()+t.slice(1):"deviceId"===t?"sourceId":t};if(void 0!==r.ideal){t.optional=t.optional||[];let e={};"number"==typeof r.ideal?(e[i("min",n)]=r.ideal,t.optional.push(e),(e={})[i("max",n)]=r.ideal):e[i("",n)]=r.ideal,t.optional.push(e)}void 0!==r.exact&&"number"!=typeof r.exact?(t.mandatory=t.mandatory||{},t.mandatory[i("",n)]=r.exact):["min","max"].forEach(e=>{void 0!==r[e]&&(t.mandatory=t.mandatory||{},t.mandatory[i(e,n)]=r[e])})}),e.advanced&&(t.optional=(t.optional||[]).concat(e.advanced)),t},i=function(e,i){if(t.version>=61)return i(e);if((e=JSON.parse(JSON.stringify(e)))&&"object"==typeof e.audio){let t=function(e,t,n){t in e&&!(n in e)&&(e[n]=e[t],delete e[t])};t((e=JSON.parse(JSON.stringify(e))).audio,"autoGainControl","googAutoGainControl"),t(e.audio,"noiseSuppression","googNoiseSuppression"),e.audio=r(e.audio)}if(e&&"object"==typeof e.video){let o=e.video.facingMode;o=o&&("object"==typeof o?o:{ideal:o});let s=t.version<66;if(o&&("user"===o.exact||"environment"===o.exact||"user"===o.ideal||"environment"===o.ideal)&&!(n.mediaDevices.getSupportedConstraints&&n.mediaDevices.getSupportedConstraints().facingMode&&!s)){let t;if(delete e.video.facingMode,"environment"===o.exact||"environment"===o.ideal?t=["back","rear"]:("user"===o.exact||"user"===o.ideal)&&(t=["front"]),t)return n.mediaDevices.enumerateDevices().then(n=>{let s=(n=n.filter(e=>"videoinput"===e.kind)).find(e=>t.some(t=>e.label.toLowerCase().includes(t)));return!s&&n.length&&t.includes("back")&&(s=n[n.length-1]),s&&(e.video.deviceId=o.exact?{exact:s.deviceId}:{ideal:s.deviceId}),e.video=r(e.video),f("chrome: "+JSON.stringify(e)),i(e)})}e.video=r(e.video)}return f("chrome: "+JSON.stringify(e)),i(e)},o=function(e){return t.version>=64?e:{name:({PermissionDeniedError:"NotAllowedError",PermissionDismissedError:"NotAllowedError",InvalidStateError:"NotAllowedError",DevicesNotFoundError:"NotFoundError",ConstraintNotSatisfiedError:"OverconstrainedError",TrackStartError:"NotReadableError",MediaDeviceFailedDueToShutdown:"NotAllowedError",MediaDeviceKillSwitchOn:"NotAllowedError",TabCaptureError:"AbortError",ScreenCaptureError:"AbortError",DeviceCaptureError:"AbortError"})[e.name]||e.name,message:e.message,constraint:e.constraint||e.constraintName,toString(){return this.name+(this.message&&": ")+this.message}}};if(n.getUserMedia=(function(e,t,r){i(e,e=>{n.webkitGetUserMedia(e,t,e=>{r&&r(o(e))})})}).bind(n),n.mediaDevices.getUserMedia){let e=n.mediaDevices.getUserMedia.bind(n.mediaDevices);n.mediaDevices.getUserMedia=function(t){return i(t,t=>e(t).then(e=>{if(t.audio&&!e.getAudioTracks().length||t.video&&!e.getVideoTracks().length)throw e.getTracks().forEach(e=>{e.stop()}),new DOMException("","NotFoundError");return e},e=>Promise.reject(o(e))))}}}function A(e){e.MediaStream=e.MediaStream||e.webkitMediaStream}function B(e){if("object"!=typeof e||!e.RTCPeerConnection||"ontrack"in e.RTCPeerConnection.prototype)d(e,"track",e=>(e.transceiver||Object.defineProperty(e,"transceiver",{value:{receiver:e.receiver}}),e));else{Object.defineProperty(e.RTCPeerConnection.prototype,"ontrack",{get(){return this._ontrack},set(e){this._ontrack&&this.removeEventListener("track",this._ontrack),this.addEventListener("track",this._ontrack=e)},enumerable:!0,configurable:!0});let t=e.RTCPeerConnection.prototype.setRemoteDescription;e.RTCPeerConnection.prototype.setRemoteDescription=function(){return this._ontrackpoly||(this._ontrackpoly=t=>{t.stream.addEventListener("addtrack",n=>{let r;r=e.RTCPeerConnection.prototype.getReceivers?this.getReceivers().find(e=>e.track&&e.track.id===n.track.id):{track:n.track};let i=new Event("track");i.track=n.track,i.receiver=r,i.transceiver={receiver:r},i.streams=[t.stream],this.dispatchEvent(i)}),t.stream.getTracks().forEach(n=>{let r;r=e.RTCPeerConnection.prototype.getReceivers?this.getReceivers().find(e=>e.track&&e.track.id===n.id):{track:n};let i=new Event("track");i.track=n,i.receiver=r,i.transceiver={receiver:r},i.streams=[t.stream],this.dispatchEvent(i)})},this.addEventListener("addstream",this._ontrackpoly)),t.apply(this,arguments)}}}function F(e){if("object"==typeof e&&e.RTCPeerConnection&&!("getSenders"in e.RTCPeerConnection.prototype)&&"createDTMFSender"in e.RTCPeerConnection.prototype){let t=function(e,t){return{track:t,get dtmf(){return void 0===this._dtmf&&("audio"===t.kind?this._dtmf=e.createDTMFSender(t):this._dtmf=null),this._dtmf},_pc:e}};if(!e.RTCPeerConnection.prototype.getSenders){e.RTCPeerConnection.prototype.getSenders=function(){return this._senders=this._senders||[],this._senders.slice()};let n=e.RTCPeerConnection.prototype.addTrack;e.RTCPeerConnection.prototype.addTrack=function(e,r){let i=n.apply(this,arguments);return i||(i=t(this,e),this._senders.push(i)),i};let r=e.RTCPeerConnection.prototype.removeTrack;e.RTCPeerConnection.prototype.removeTrack=function(e){r.apply(this,arguments);let t=this._senders.indexOf(e);-1!==t&&this._senders.splice(t,1)}}let n=e.RTCPeerConnection.prototype.addStream;e.RTCPeerConnection.prototype.addStream=function(e){this._senders=this._senders||[],n.apply(this,[e]),e.getTracks().forEach(e=>{this._senders.push(t(this,e))})};let r=e.RTCPeerConnection.prototype.removeStream;e.RTCPeerConnection.prototype.removeStream=function(e){this._senders=this._senders||[],r.apply(this,[e]),e.getTracks().forEach(e=>{let t=this._senders.find(t=>t.track===e);t&&this._senders.splice(this._senders.indexOf(t),1)})}}else if("object"==typeof e&&e.RTCPeerConnection&&"getSenders"in e.RTCPeerConnection.prototype&&"createDTMFSender"in e.RTCPeerConnection.prototype&&e.RTCRtpSender&&!("dtmf"in e.RTCRtpSender.prototype)){let t=e.RTCPeerConnection.prototype.getSenders;e.RTCPeerConnection.prototype.getSenders=function(){let e=t.apply(this,[]);return e.forEach(e=>e._pc=this),e},Object.defineProperty(e.RTCRtpSender.prototype,"dtmf",{get(){return void 0===this._dtmf&&("audio"===this.track.kind?this._dtmf=this._pc.createDTMFSender(this.track):this._dtmf=null),this._dtmf}})}}function U(e){if(!("object"==typeof e&&e.RTCPeerConnection&&e.RTCRtpSender&&e.RTCRtpReceiver))return;if(!("getStats"in e.RTCRtpSender.prototype)){let t=e.RTCPeerConnection.prototype.getSenders;t&&(e.RTCPeerConnection.prototype.getSenders=function(){let e=t.apply(this,[]);return e.forEach(e=>e._pc=this),e});let n=e.RTCPeerConnection.prototype.addTrack;n&&(e.RTCPeerConnection.prototype.addTrack=function(){let e=n.apply(this,arguments);return e._pc=this,e}),e.RTCRtpSender.prototype.getStats=function(){let e=this;return this._pc.getStats().then(t=>y(t,e.track,!0))}}if(!("getStats"in e.RTCRtpReceiver.prototype)){let t=e.RTCPeerConnection.prototype.getReceivers;t&&(e.RTCPeerConnection.prototype.getReceivers=function(){let e=t.apply(this,[]);return e.forEach(e=>e._pc=this),e}),d(e,"track",e=>(e.receiver._pc=e.srcElement,e)),e.RTCRtpReceiver.prototype.getStats=function(){let e=this;return this._pc.getStats().then(t=>y(t,e.track,!1))}}if(!("getStats"in e.RTCRtpSender.prototype&&"getStats"in e.RTCRtpReceiver.prototype))return;let t=e.RTCPeerConnection.prototype.getStats;e.RTCPeerConnection.prototype.getStats=function(){if(arguments.length>0&&arguments[0]instanceof e.MediaStreamTrack){let e,t,n;let r=arguments[0];return(this.getSenders().forEach(t=>{t.track===r&&(e?n=!0:e=t)}),this.getReceivers().forEach(e=>(e.track===r&&(t?n=!0:t=e),e.track===r)),n||e&&t)?Promise.reject(new DOMException("There are more than one sender or receiver for the track.","InvalidAccessError")):e?e.getStats():t?t.getStats():Promise.reject(new DOMException("There is no sender or receiver for the track.","InvalidAccessError"))}return t.apply(this,arguments)}}function z(e){e.RTCPeerConnection.prototype.getLocalStreams=function(){return this._shimmedLocalStreams=this._shimmedLocalStreams||{},Object.keys(this._shimmedLocalStreams).map(e=>this._shimmedLocalStreams[e][0])};let t=e.RTCPeerConnection.prototype.addTrack;e.RTCPeerConnection.prototype.addTrack=function(e,n){if(!n)return t.apply(this,arguments);this._shimmedLocalStreams=this._shimmedLocalStreams||{};let r=t.apply(this,arguments);return this._shimmedLocalStreams[n.id]?-1===this._shimmedLocalStreams[n.id].indexOf(r)&&this._shimmedLocalStreams[n.id].push(r):this._shimmedLocalStreams[n.id]=[n,r],r};let n=e.RTCPeerConnection.prototype.addStream;e.RTCPeerConnection.prototype.addStream=function(e){this._shimmedLocalStreams=this._shimmedLocalStreams||{},e.getTracks().forEach(e=>{if(this.getSenders().find(t=>t.track===e))throw new DOMException("Track already exists.","InvalidAccessError")});let t=this.getSenders();n.apply(this,arguments);let r=this.getSenders().filter(e=>-1===t.indexOf(e));this._shimmedLocalStreams[e.id]=[e].concat(r)};let r=e.RTCPeerConnection.prototype.removeStream;e.RTCPeerConnection.prototype.removeStream=function(e){return this._shimmedLocalStreams=this._shimmedLocalStreams||{},delete this._shimmedLocalStreams[e.id],r.apply(this,arguments)};let i=e.RTCPeerConnection.prototype.removeTrack;e.RTCPeerConnection.prototype.removeTrack=function(e){return this._shimmedLocalStreams=this._shimmedLocalStreams||{},e&&Object.keys(this._shimmedLocalStreams).forEach(t=>{let n=this._shimmedLocalStreams[t].indexOf(e);-1!==n&&this._shimmedLocalStreams[t].splice(n,1),1===this._shimmedLocalStreams[t].length&&delete this._shimmedLocalStreams[t]}),i.apply(this,arguments)}}function N(e,t){if(!e.RTCPeerConnection)return;if(e.RTCPeerConnection.prototype.addTrack&&t.version>=65)return z(e);let n=e.RTCPeerConnection.prototype.getLocalStreams;e.RTCPeerConnection.prototype.getLocalStreams=function(){let e=n.apply(this);return this._reverseStreams=this._reverseStreams||{},e.map(e=>this._reverseStreams[e.id])};let r=e.RTCPeerConnection.prototype.addStream;e.RTCPeerConnection.prototype.addStream=function(t){if(this._streams=this._streams||{},this._reverseStreams=this._reverseStreams||{},t.getTracks().forEach(e=>{if(this.getSenders().find(t=>t.track===e))throw new DOMException("Track already exists.","InvalidAccessError")}),!this._reverseStreams[t.id]){let n=new e.MediaStream(t.getTracks());this._streams[t.id]=n,this._reverseStreams[n.id]=t,t=n}r.apply(this,[t])};let i=e.RTCPeerConnection.prototype.removeStream;function o(e,t){let n=t.sdp;return Object.keys(e._reverseStreams||[]).forEach(t=>{let r=e._reverseStreams[t],i=e._streams[r.id];n=n.replace(RegExp(i.id,"g"),r.id)}),new RTCSessionDescription({type:t.type,sdp:n})}e.RTCPeerConnection.prototype.removeStream=function(e){this._streams=this._streams||{},this._reverseStreams=this._reverseStreams||{},i.apply(this,[this._streams[e.id]||e]),delete this._reverseStreams[this._streams[e.id]?this._streams[e.id].id:e.id],delete this._streams[e.id]},e.RTCPeerConnection.prototype.addTrack=function(t,n){if("closed"===this.signalingState)throw new DOMException("The RTCPeerConnection's signalingState is 'closed'.","InvalidStateError");let r=[].slice.call(arguments,1);if(1!==r.length||!r[0].getTracks().find(e=>e===t))throw new DOMException("The adapter.js addTrack polyfill only supports a single  stream which is associated with the specified track.","NotSupportedError");if(this.getSenders().find(e=>e.track===t))throw new DOMException("Track already exists.","InvalidAccessError");this._streams=this._streams||{},this._reverseStreams=this._reverseStreams||{};let i=this._streams[n.id];if(i)i.addTrack(t),Promise.resolve().then(()=>{this.dispatchEvent(new Event("negotiationneeded"))});else{let r=new e.MediaStream([t]);this._streams[n.id]=r,this._reverseStreams[r.id]=n,this.addStream(r)}return this.getSenders().find(e=>e.track===t)},["createOffer","createAnswer"].forEach(function(t){let n=e.RTCPeerConnection.prototype[t];e.RTCPeerConnection.prototype[t]=({[t](){let e=arguments,t=arguments.length&&"function"==typeof arguments[0];return t?n.apply(this,[t=>{let n=o(this,t);e[0].apply(null,[n])},t=>{e[1]&&e[1].apply(null,t)},arguments[2]]):n.apply(this,arguments).then(e=>o(this,e))}})[t]});let s=e.RTCPeerConnection.prototype.setLocalDescription;e.RTCPeerConnection.prototype.setLocalDescription=function(){var e,t;let n;return arguments.length&&arguments[0].type&&(arguments[0]=(e=this,t=arguments[0],n=t.sdp,Object.keys(e._reverseStreams||[]).forEach(t=>{let r=e._reverseStreams[t],i=e._streams[r.id];n=n.replace(RegExp(r.id,"g"),i.id)}),new RTCSessionDescription({type:t.type,sdp:n}))),s.apply(this,arguments)};let a=Object.getOwnPropertyDescriptor(e.RTCPeerConnection.prototype,"localDescription");Object.defineProperty(e.RTCPeerConnection.prototype,"localDescription",{get(){let e=a.get.apply(this);return""===e.type?e:o(this,e)}}),e.RTCPeerConnection.prototype.removeTrack=function(e){let t;if("closed"===this.signalingState)throw new DOMException("The RTCPeerConnection's signalingState is 'closed'.","InvalidStateError");if(!e._pc)throw new DOMException("Argument 1 of RTCPeerConnection.removeTrack does not implement interface RTCRtpSender.","TypeError");if(e._pc!==this)throw new DOMException("Sender was not created by this connection.","InvalidAccessError");this._streams=this._streams||{},Object.keys(this._streams).forEach(n=>{this._streams[n].getTracks().find(t=>e.track===t)&&(t=this._streams[n])}),t&&(1===t.getTracks().length?this.removeStream(this._reverseStreams[t.id]):t.removeTrack(e.track),this.dispatchEvent(new Event("negotiationneeded")))}}function $(e,t){!e.RTCPeerConnection&&e.webkitRTCPeerConnection&&(e.RTCPeerConnection=e.webkitRTCPeerConnection),e.RTCPeerConnection&&t.version<53&&["setLocalDescription","setRemoteDescription","addIceCandidate"].forEach(function(t){let n=e.RTCPeerConnection.prototype[t];e.RTCPeerConnection.prototype[t]=({[t](){return arguments[0]=new("addIceCandidate"===t?e.RTCIceCandidate:e.RTCSessionDescription)(arguments[0]),n.apply(this,arguments)}})[t]})}function J(e,t){d(e,"negotiationneeded",e=>{let n=e.target;if(!(t.version<72)&&(!n.getConfiguration||"plan-b"!==n.getConfiguration().sdpSemantics)||"stable"===n.signalingState)return e})}e(j,"shimMediaStream",()=>A),e(j,"shimOnTrack",()=>B),e(j,"shimGetSendersWithDtmf",()=>F),e(j,"shimSenderReceiverGetStats",()=>U),e(j,"shimAddTrackRemoveTrackWithNative",()=>z),e(j,"shimAddTrackRemoveTrack",()=>N),e(j,"shimPeerConnection",()=>$),e(j,"fixNegotiationNeeded",()=>J),e(j,"shimGetUserMedia",()=>L);var V={};function G(e,t){let n=e&&e.navigator,r=e&&e.MediaStreamTrack;if(n.getUserMedia=function(e,t,r){m("navigator.getUserMedia","navigator.mediaDevices.getUserMedia"),n.mediaDevices.getUserMedia(e).then(t,r)},!(t.version>55&&"autoGainControl"in n.mediaDevices.getSupportedConstraints())){let e=function(e,t,n){t in e&&!(n in e)&&(e[n]=e[t],delete e[t])},t=n.mediaDevices.getUserMedia.bind(n.mediaDevices);if(n.mediaDevices.getUserMedia=function(n){return"object"==typeof n&&"object"==typeof n.audio&&(e((n=JSON.parse(JSON.stringify(n))).audio,"autoGainControl","mozAutoGainControl"),e(n.audio,"noiseSuppression","mozNoiseSuppression")),t(n)},r&&r.prototype.getSettings){let t=r.prototype.getSettings;r.prototype.getSettings=function(){let n=t.apply(this,arguments);return e(n,"mozAutoGainControl","autoGainControl"),e(n,"mozNoiseSuppression","noiseSuppression"),n}}if(r&&r.prototype.applyConstraints){let t=r.prototype.applyConstraints;r.prototype.applyConstraints=function(n){return"audio"===this.kind&&"object"==typeof n&&(e(n=JSON.parse(JSON.stringify(n)),"autoGainControl","mozAutoGainControl"),e(n,"noiseSuppression","mozNoiseSuppression")),t.apply(this,[n])}}}}function W(e,t){e.navigator.mediaDevices&&"getDisplayMedia"in e.navigator.mediaDevices||!e.navigator.mediaDevices||(e.navigator.mediaDevices.getDisplayMedia=function(n){if(!(n&&n.video)){let e=new DOMException("getDisplayMedia without video constraints is undefined");return e.name="NotFoundError",e.code=8,Promise.reject(e)}return!0===n.video?n.video={mediaSource:t}:n.video.mediaSource=t,e.navigator.mediaDevices.getUserMedia(n)})}function H(e){"object"==typeof e&&e.RTCTrackEvent&&"receiver"in e.RTCTrackEvent.prototype&&!("transceiver"in e.RTCTrackEvent.prototype)&&Object.defineProperty(e.RTCTrackEvent.prototype,"transceiver",{get(){return{receiver:this.receiver}}})}function Y(e,t){if("object"!=typeof e||!(e.RTCPeerConnection||e.mozRTCPeerConnection))return;!e.RTCPeerConnection&&e.mozRTCPeerConnection&&(e.RTCPeerConnection=e.mozRTCPeerConnection),t.version<53&&["setLocalDescription","setRemoteDescription","addIceCandidate"].forEach(function(t){let n=e.RTCPeerConnection.prototype[t];e.RTCPeerConnection.prototype[t]=({[t](){return arguments[0]=new("addIceCandidate"===t?e.RTCIceCandidate:e.RTCSessionDescription)(arguments[0]),n.apply(this,arguments)}})[t]});let n={inboundrtp:"inbound-rtp",outboundrtp:"outbound-rtp",candidatepair:"candidate-pair",localcandidate:"local-candidate",remotecandidate:"remote-candidate"},r=e.RTCPeerConnection.prototype.getStats;e.RTCPeerConnection.prototype.getStats=function(){let[e,i,o]=arguments;return r.apply(this,[e||null]).then(e=>{if(t.version<53&&!i)try{e.forEach(e=>{e.type=n[e.type]||e.type})}catch(t){if("TypeError"!==t.name)throw t;e.forEach((t,r)=>{e.set(r,Object.assign({},t,{type:n[t.type]||t.type}))})}return e}).then(i,o)}}function K(e){if(!("object"==typeof e&&e.RTCPeerConnection&&e.RTCRtpSender)||e.RTCRtpSender&&"getStats"in e.RTCRtpSender.prototype)return;let t=e.RTCPeerConnection.prototype.getSenders;t&&(e.RTCPeerConnection.prototype.getSenders=function(){let e=t.apply(this,[]);return e.forEach(e=>e._pc=this),e});let n=e.RTCPeerConnection.prototype.addTrack;n&&(e.RTCPeerConnection.prototype.addTrack=function(){let e=n.apply(this,arguments);return e._pc=this,e}),e.RTCRtpSender.prototype.getStats=function(){return this.track?this._pc.getStats(this.track):Promise.resolve(new Map)}}function X(e){if(!("object"==typeof e&&e.RTCPeerConnection&&e.RTCRtpSender)||e.RTCRtpSender&&"getStats"in e.RTCRtpReceiver.prototype)return;let t=e.RTCPeerConnection.prototype.getReceivers;t&&(e.RTCPeerConnection.prototype.getReceivers=function(){let e=t.apply(this,[]);return e.forEach(e=>e._pc=this),e}),d(e,"track",e=>(e.receiver._pc=e.srcElement,e)),e.RTCRtpReceiver.prototype.getStats=function(){return this._pc.getStats(this.track)}}function q(e){!e.RTCPeerConnection||"removeStream"in e.RTCPeerConnection.prototype||(e.RTCPeerConnection.prototype.removeStream=function(e){m("removeStream","removeTrack"),this.getSenders().forEach(t=>{t.track&&e.getTracks().includes(t.track)&&this.removeTrack(t)})})}function Q(e){e.DataChannel&&!e.RTCDataChannel&&(e.RTCDataChannel=e.DataChannel)}function Z(e){if(!("object"==typeof e&&e.RTCPeerConnection))return;let t=e.RTCPeerConnection.prototype.addTransceiver;t&&(e.RTCPeerConnection.prototype.addTransceiver=function(){this.setParametersPromises=[];let e=arguments[1]&&arguments[1].sendEncodings;void 0===e&&(e=[]);let n=(e=[...e]).length>0;n&&e.forEach(e=>{if("rid"in e&&!/^[a-z0-9]{0,16}$/i.test(e.rid))throw TypeError("Invalid RID value provided.");if("scaleResolutionDownBy"in e&&!(parseFloat(e.scaleResolutionDownBy)>=1))throw RangeError("scale_resolution_down_by must be >= 1.0");if("maxFramerate"in e&&!(parseFloat(e.maxFramerate)>=0))throw RangeError("max_framerate must be >= 0.0")});let r=t.apply(this,arguments);if(n){let{sender:t}=r,n=t.getParameters();"encodings"in n&&(1!==n.encodings.length||0!==Object.keys(n.encodings[0]).length)||(n.encodings=e,t.sendEncodings=e,this.setParametersPromises.push(t.setParameters(n).then(()=>{delete t.sendEncodings}).catch(()=>{delete t.sendEncodings})))}return r})}function ee(e){if(!("object"==typeof e&&e.RTCRtpSender))return;let t=e.RTCRtpSender.prototype.getParameters;t&&(e.RTCRtpSender.prototype.getParameters=function(){let e=t.apply(this,arguments);return"encodings"in e||(e.encodings=[].concat(this.sendEncodings||[{}])),e})}function et(e){if(!("object"==typeof e&&e.RTCPeerConnection))return;let t=e.RTCPeerConnection.prototype.createOffer;e.RTCPeerConnection.prototype.createOffer=function(){return this.setParametersPromises&&this.setParametersPromises.length?Promise.all(this.setParametersPromises).then(()=>t.apply(this,arguments)).finally(()=>{this.setParametersPromises=[]}):t.apply(this,arguments)}}function en(e){if(!("object"==typeof e&&e.RTCPeerConnection))return;let t=e.RTCPeerConnection.prototype.createAnswer;e.RTCPeerConnection.prototype.createAnswer=function(){return this.setParametersPromises&&this.setParametersPromises.length?Promise.all(this.setParametersPromises).then(()=>t.apply(this,arguments)).finally(()=>{this.setParametersPromises=[]}):t.apply(this,arguments)}}e(V,"shimOnTrack",()=>H),e(V,"shimPeerConnection",()=>Y),e(V,"shimSenderGetStats",()=>K),e(V,"shimReceiverGetStats",()=>X),e(V,"shimRemoveStream",()=>q),e(V,"shimRTCDataChannel",()=>Q),e(V,"shimAddTransceiver",()=>Z),e(V,"shimGetParameters",()=>ee),e(V,"shimCreateOffer",()=>et),e(V,"shimCreateAnswer",()=>en),e(V,"shimGetUserMedia",()=>G),e(V,"shimGetDisplayMedia",()=>W);var er={};function ei(e){if("object"==typeof e&&e.RTCPeerConnection){if("getLocalStreams"in e.RTCPeerConnection.prototype||(e.RTCPeerConnection.prototype.getLocalStreams=function(){return this._localStreams||(this._localStreams=[]),this._localStreams}),!("addStream"in e.RTCPeerConnection.prototype)){let t=e.RTCPeerConnection.prototype.addTrack;e.RTCPeerConnection.prototype.addStream=function(e){this._localStreams||(this._localStreams=[]),this._localStreams.includes(e)||this._localStreams.push(e),e.getAudioTracks().forEach(n=>t.call(this,n,e)),e.getVideoTracks().forEach(n=>t.call(this,n,e))},e.RTCPeerConnection.prototype.addTrack=function(e,...n){return n&&n.forEach(e=>{this._localStreams?this._localStreams.includes(e)||this._localStreams.push(e):this._localStreams=[e]}),t.apply(this,arguments)}}"removeStream"in e.RTCPeerConnection.prototype||(e.RTCPeerConnection.prototype.removeStream=function(e){this._localStreams||(this._localStreams=[]);let t=this._localStreams.indexOf(e);if(-1===t)return;this._localStreams.splice(t,1);let n=e.getTracks();this.getSenders().forEach(e=>{n.includes(e.track)&&this.removeTrack(e)})})}}function eo(e){if("object"==typeof e&&e.RTCPeerConnection&&("getRemoteStreams"in e.RTCPeerConnection.prototype||(e.RTCPeerConnection.prototype.getRemoteStreams=function(){return this._remoteStreams?this._remoteStreams:[]}),!("onaddstream"in e.RTCPeerConnection.prototype))){Object.defineProperty(e.RTCPeerConnection.prototype,"onaddstream",{get(){return this._onaddstream},set(e){this._onaddstream&&(this.removeEventListener("addstream",this._onaddstream),this.removeEventListener("track",this._onaddstreampoly)),this.addEventListener("addstream",this._onaddstream=e),this.addEventListener("track",this._onaddstreampoly=e=>{e.streams.forEach(e=>{if(this._remoteStreams||(this._remoteStreams=[]),this._remoteStreams.includes(e))return;this._remoteStreams.push(e);let t=new Event("addstream");t.stream=e,this.dispatchEvent(t)})})}});let t=e.RTCPeerConnection.prototype.setRemoteDescription;e.RTCPeerConnection.prototype.setRemoteDescription=function(){let e=this;return this._onaddstreampoly||this.addEventListener("track",this._onaddstreampoly=function(t){t.streams.forEach(t=>{if(e._remoteStreams||(e._remoteStreams=[]),e._remoteStreams.indexOf(t)>=0)return;e._remoteStreams.push(t);let n=new Event("addstream");n.stream=t,e.dispatchEvent(n)})}),t.apply(e,arguments)}}}function es(e){if("object"!=typeof e||!e.RTCPeerConnection)return;let t=e.RTCPeerConnection.prototype,n=t.createOffer,r=t.createAnswer,i=t.setLocalDescription,o=t.setRemoteDescription,s=t.addIceCandidate;t.createOffer=function(e,t){let r=arguments.length>=2?arguments[2]:arguments[0],i=n.apply(this,[r]);return t?(i.then(e,t),Promise.resolve()):i},t.createAnswer=function(e,t){let n=arguments.length>=2?arguments[2]:arguments[0],i=r.apply(this,[n]);return t?(i.then(e,t),Promise.resolve()):i};let a=function(e,t,n){let r=i.apply(this,[e]);return n?(r.then(t,n),Promise.resolve()):r};t.setLocalDescription=a,a=function(e,t,n){let r=o.apply(this,[e]);return n?(r.then(t,n),Promise.resolve()):r},t.setRemoteDescription=a,a=function(e,t,n){let r=s.apply(this,[e]);return n?(r.then(t,n),Promise.resolve()):r},t.addIceCandidate=a}function ea(e){let t=e&&e.navigator;if(t.mediaDevices&&t.mediaDevices.getUserMedia){let e=t.mediaDevices,n=e.getUserMedia.bind(e);t.mediaDevices.getUserMedia=e=>n(ec(e))}!t.getUserMedia&&t.mediaDevices&&t.mediaDevices.getUserMedia&&(t.getUserMedia=(function(e,n,r){t.mediaDevices.getUserMedia(e).then(n,r)}).bind(t))}function ec(e){return e&&void 0!==e.video?Object.assign({},e,{video:function e(t){return g(t)?Object.keys(t).reduce(function(n,r){let i=g(t[r]),o=i?e(t[r]):t[r],s=i&&!Object.keys(o).length;return void 0===o||s?n:Object.assign(n,{[r]:o})},{}):t}(e.video)}):e}function el(e){if(!e.RTCPeerConnection)return;let t=e.RTCPeerConnection;e.RTCPeerConnection=function(e,n){if(e&&e.iceServers){let t=[];for(let n=0;n<e.iceServers.length;n++){let r=e.iceServers[n];void 0===r.urls&&r.url?(m("RTCIceServer.url","RTCIceServer.urls"),(r=JSON.parse(JSON.stringify(r))).urls=r.url,delete r.url,t.push(r)):t.push(e.iceServers[n])}e.iceServers=t}return new t(e,n)},e.RTCPeerConnection.prototype=t.prototype,"generateCertificate"in t&&Object.defineProperty(e.RTCPeerConnection,"generateCertificate",{get:()=>t.generateCertificate})}function ep(e){"object"==typeof e&&e.RTCTrackEvent&&"receiver"in e.RTCTrackEvent.prototype&&!("transceiver"in e.RTCTrackEvent.prototype)&&Object.defineProperty(e.RTCTrackEvent.prototype,"transceiver",{get(){return{receiver:this.receiver}}})}function ed(e){let t=e.RTCPeerConnection.prototype.createOffer;e.RTCPeerConnection.prototype.createOffer=function(e){if(e){void 0!==e.offerToReceiveAudio&&(e.offerToReceiveAudio=!!e.offerToReceiveAudio);let t=this.getTransceivers().find(e=>"audio"===e.receiver.track.kind);!1===e.offerToReceiveAudio&&t?"sendrecv"===t.direction?t.setDirection?t.setDirection("sendonly"):t.direction="sendonly":"recvonly"===t.direction&&(t.setDirection?t.setDirection("inactive"):t.direction="inactive"):!0!==e.offerToReceiveAudio||t||this.addTransceiver("audio",{direction:"recvonly"}),void 0!==e.offerToReceiveVideo&&(e.offerToReceiveVideo=!!e.offerToReceiveVideo);let n=this.getTransceivers().find(e=>"video"===e.receiver.track.kind);!1===e.offerToReceiveVideo&&n?"sendrecv"===n.direction?n.setDirection?n.setDirection("sendonly"):n.direction="sendonly":"recvonly"===n.direction&&(n.setDirection?n.setDirection("inactive"):n.direction="inactive"):!0!==e.offerToReceiveVideo||n||this.addTransceiver("video",{direction:"recvonly"})}return t.apply(this,arguments)}}function eh(e){"object"!=typeof e||e.AudioContext||(e.AudioContext=e.webkitAudioContext)}e(er,"shimLocalStreamsAPI",()=>ei),e(er,"shimRemoteStreamsAPI",()=>eo),e(er,"shimCallbacksAPI",()=>es),e(er,"shimGetUserMedia",()=>ea),e(er,"shimConstraints",()=>ec),e(er,"shimRTCIceServerUrls",()=>el),e(er,"shimTrackEventTransceiver",()=>ep),e(er,"shimCreateOfferLegacy",()=>ed),e(er,"shimAudioContext",()=>eh);var eu={};e(eu,"shimRTCIceCandidate",()=>eg),e(eu,"shimRTCIceCandidateRelayProtocol",()=>ey),e(eu,"shimMaxMessageSize",()=>e_),e(eu,"shimSendThrowTypeError",()=>eC),e(eu,"shimConnectionState",()=>eb),e(eu,"removeExtmapAllowMixed",()=>ev),e(eu,"shimAddIceCandidateNullOrEmpty",()=>ek),e(eu,"shimParameterlessSetLocalDescription",()=>eT);var ef={};let em={};function eg(e){if(!e.RTCIceCandidate||e.RTCIceCandidate&&"foundation"in e.RTCIceCandidate.prototype)return;let n=e.RTCIceCandidate;e.RTCIceCandidate=function(e){if("object"==typeof e&&e.candidate&&0===e.candidate.indexOf("a=")&&((e=JSON.parse(JSON.stringify(e))).candidate=e.candidate.substring(2)),e.candidate&&e.candidate.length){let r=new n(e),i=t(ef).parseCandidate(e.candidate);for(let e in i)e in r||Object.defineProperty(r,e,{value:i[e]});return r.toJSON=function(){return{candidate:r.candidate,sdpMid:r.sdpMid,sdpMLineIndex:r.sdpMLineIndex,usernameFragment:r.usernameFragment}},r}return new n(e)},e.RTCIceCandidate.prototype=n.prototype,d(e,"icecandidate",t=>(t.candidate&&Object.defineProperty(t,"candidate",{value:new e.RTCIceCandidate(t.candidate),writable:"false"}),t))}function ey(e){!e.RTCIceCandidate||e.RTCIceCandidate&&"relayProtocol"in e.RTCIceCandidate.prototype||d(e,"icecandidate",e=>{if(e.candidate){let n=t(ef).parseCandidate(e.candidate.candidate);"relay"===n.type&&(e.candidate.relayProtocol=({0:"tls",1:"tcp",2:"udp"})[n.priority>>24])}return e})}function e_(e,n){if(!e.RTCPeerConnection)return;"sctp"in e.RTCPeerConnection.prototype||Object.defineProperty(e.RTCPeerConnection.prototype,"sctp",{get(){return void 0===this._sctp?null:this._sctp}});let r=function(e){if(!e||!e.sdp)return!1;let n=t(ef).splitSections(e.sdp);return n.shift(),n.some(e=>{let n=t(ef).parseMLine(e);return n&&"application"===n.kind&&-1!==n.protocol.indexOf("SCTP")})},i=function(e){let t=e.sdp.match(/mozilla...THIS_IS_SDPARTA-(\d+)/);if(null===t||t.length<2)return -1;let n=parseInt(t[1],10);return n!=n?-1:n},o=function(e){let t=65536;return"firefox"===n.browser&&(t=n.version<57?-1===e?16384:2147483637:n.version<60?57===n.version?65535:65536:2147483637),t},s=function(e,r){let i=65536;"firefox"===n.browser&&57===n.version&&(i=65535);let o=t(ef).matchPrefix(e.sdp,"a=max-message-size:");return o.length>0?i=parseInt(o[0].substring(19),10):"firefox"===n.browser&&-1!==r&&(i=2147483637),i},a=e.RTCPeerConnection.prototype.setRemoteDescription;e.RTCPeerConnection.prototype.setRemoteDescription=function(){if(this._sctp=null,"chrome"===n.browser&&n.version>=76){let{sdpSemantics:e}=this.getConfiguration();"plan-b"===e&&Object.defineProperty(this,"sctp",{get(){return void 0===this._sctp?null:this._sctp},enumerable:!0,configurable:!0})}if(r(arguments[0])){let e;let t=i(arguments[0]),n=o(t),r=s(arguments[0],t);e=0===n&&0===r?Number.POSITIVE_INFINITY:0===n||0===r?Math.max(n,r):Math.min(n,r);let a={};Object.defineProperty(a,"maxMessageSize",{get:()=>e}),this._sctp=a}return a.apply(this,arguments)}}function eC(e){if(!(e.RTCPeerConnection&&"createDataChannel"in e.RTCPeerConnection.prototype))return;function t(e,t){let n=e.send;e.send=function(){let r=arguments[0],i=r.length||r.size||r.byteLength;if("open"===e.readyState&&t.sctp&&i>t.sctp.maxMessageSize)throw TypeError("Message too large (can send a maximum of "+t.sctp.maxMessageSize+" bytes)");return n.apply(e,arguments)}}let n=e.RTCPeerConnection.prototype.createDataChannel;e.RTCPeerConnection.prototype.createDataChannel=function(){let e=n.apply(this,arguments);return t(e,this),e},d(e,"datachannel",e=>(t(e.channel,e.target),e))}function eb(e){if(!e.RTCPeerConnection||"connectionState"in e.RTCPeerConnection.prototype)return;let t=e.RTCPeerConnection.prototype;Object.defineProperty(t,"connectionState",{get(){return({completed:"connected",checking:"connecting"})[this.iceConnectionState]||this.iceConnectionState},enumerable:!0,configurable:!0}),Object.defineProperty(t,"onconnectionstatechange",{get(){return this._onconnectionstatechange||null},set(e){this._onconnectionstatechange&&(this.removeEventListener("connectionstatechange",this._onconnectionstatechange),delete this._onconnectionstatechange),e&&this.addEventListener("connectionstatechange",this._onconnectionstatechange=e)},enumerable:!0,configurable:!0}),["setLocalDescription","setRemoteDescription"].forEach(e=>{let n=t[e];t[e]=function(){return this._connectionstatechangepoly||(this._connectionstatechangepoly=e=>{let t=e.target;if(t._lastConnectionState!==t.connectionState){t._lastConnectionState=t.connectionState;let n=new Event("connectionstatechange",e);t.dispatchEvent(n)}return e},this.addEventListener("iceconnectionstatechange",this._connectionstatechangepoly)),n.apply(this,arguments)}})}function ev(e,t){if(!e.RTCPeerConnection||"chrome"===t.browser&&t.version>=71||"safari"===t.browser&&t.version>=605)return;let n=e.RTCPeerConnection.prototype.setRemoteDescription;e.RTCPeerConnection.prototype.setRemoteDescription=function(t){if(t&&t.sdp&&-1!==t.sdp.indexOf("\na=extmap-allow-mixed")){let n=t.sdp.split("\n").filter(e=>"a=extmap-allow-mixed"!==e.trim()).join("\n");e.RTCSessionDescription&&t instanceof e.RTCSessionDescription?arguments[0]=new e.RTCSessionDescription({type:t.type,sdp:n}):t.sdp=n}return n.apply(this,arguments)}}function ek(e,t){if(!(e.RTCPeerConnection&&e.RTCPeerConnection.prototype))return;let n=e.RTCPeerConnection.prototype.addIceCandidate;n&&0!==n.length&&(e.RTCPeerConnection.prototype.addIceCandidate=function(){return arguments[0]?("chrome"===t.browser&&t.version<78||"firefox"===t.browser&&t.version<68||"safari"===t.browser)&&arguments[0]&&""===arguments[0].candidate?Promise.resolve():n.apply(this,arguments):(arguments[1]&&arguments[1].apply(null),Promise.resolve())})}function eT(e,t){if(!(e.RTCPeerConnection&&e.RTCPeerConnection.prototype))return;let n=e.RTCPeerConnection.prototype.setLocalDescription;n&&0!==n.length&&(e.RTCPeerConnection.prototype.setLocalDescription=function(){let e=arguments[0]||{};if("object"!=typeof e||e.type&&e.sdp)return n.apply(this,arguments);if(!(e={type:e.type,sdp:e.sdp}).type)switch(this.signalingState){case"stable":case"have-local-offer":case"have-remote-pranswer":e.type="offer";break;default:e.type="answer"}return e.sdp||"offer"!==e.type&&"answer"!==e.type?n.apply(this,[e]):("offer"===e.type?this.createOffer:this.createAnswer).apply(this).then(e=>n.apply(this,[e]))})}em.generateIdentifier=function(){return Math.random().toString(36).substring(2,12)},em.localCName=em.generateIdentifier(),em.splitLines=function(e){return e.trim().split("\n").map(e=>e.trim())},em.splitSections=function(e){return e.split("\nm=").map((e,t)=>(t>0?"m="+e:e).trim()+"\r\n")},em.getDescription=function(e){let t=em.splitSections(e);return t&&t[0]},em.getMediaSections=function(e){let t=em.splitSections(e);return t.shift(),t},em.matchPrefix=function(e,t){return em.splitLines(e).filter(e=>0===e.indexOf(t))},em.parseCandidate=function(e){let t;let n={foundation:(t=0===e.indexOf("a=candidate:")?e.substring(12).split(" "):e.substring(10).split(" "))[0],component:{1:"rtp",2:"rtcp"}[t[1]]||t[1],protocol:t[2].toLowerCase(),priority:parseInt(t[3],10),ip:t[4],address:t[4],port:parseInt(t[5],10),type:t[7]};for(let e=8;e<t.length;e+=2)switch(t[e]){case"raddr":n.relatedAddress=t[e+1];break;case"rport":n.relatedPort=parseInt(t[e+1],10);break;case"tcptype":n.tcpType=t[e+1];break;case"ufrag":n.ufrag=t[e+1],n.usernameFragment=t[e+1];break;default:void 0===n[t[e]]&&(n[t[e]]=t[e+1])}return n},em.writeCandidate=function(e){let t=[];t.push(e.foundation);let n=e.component;"rtp"===n?t.push(1):"rtcp"===n?t.push(2):t.push(n),t.push(e.protocol.toUpperCase()),t.push(e.priority),t.push(e.address||e.ip),t.push(e.port);let r=e.type;return t.push("typ"),t.push(r),"host"!==r&&e.relatedAddress&&e.relatedPort&&(t.push("raddr"),t.push(e.relatedAddress),t.push("rport"),t.push(e.relatedPort)),e.tcpType&&"tcp"===e.protocol.toLowerCase()&&(t.push("tcptype"),t.push(e.tcpType)),(e.usernameFragment||e.ufrag)&&(t.push("ufrag"),t.push(e.usernameFragment||e.ufrag)),"candidate:"+t.join(" ")},em.parseIceOptions=function(e){return e.substring(14).split(" ")},em.parseRtpMap=function(e){let t=e.substring(9).split(" "),n={payloadType:parseInt(t.shift(),10)};return t=t[0].split("/"),n.name=t[0],n.clockRate=parseInt(t[1],10),n.channels=3===t.length?parseInt(t[2],10):1,n.numChannels=n.channels,n},em.writeRtpMap=function(e){let t=e.payloadType;void 0!==e.preferredPayloadType&&(t=e.preferredPayloadType);let n=e.channels||e.numChannels||1;return"a=rtpmap:"+t+" "+e.name+"/"+e.clockRate+(1!==n?"/"+n:"")+"\r\n"},em.parseExtmap=function(e){let t=e.substring(9).split(" ");return{id:parseInt(t[0],10),direction:t[0].indexOf("/")>0?t[0].split("/")[1]:"sendrecv",uri:t[1],attributes:t.slice(2).join(" ")}},em.writeExtmap=function(e){return"a=extmap:"+(e.id||e.preferredId)+(e.direction&&"sendrecv"!==e.direction?"/"+e.direction:"")+" "+e.uri+(e.attributes?" "+e.attributes:"")+"\r\n"},em.parseFmtp=function(e){let t;let n={},r=e.substring(e.indexOf(" ")+1).split(";");for(let e=0;e<r.length;e++)n[(t=r[e].trim().split("="))[0].trim()]=t[1];return n},em.writeFmtp=function(e){let t="",n=e.payloadType;if(void 0!==e.preferredPayloadType&&(n=e.preferredPayloadType),e.parameters&&Object.keys(e.parameters).length){let r=[];Object.keys(e.parameters).forEach(t=>{void 0!==e.parameters[t]?r.push(t+"="+e.parameters[t]):r.push(t)}),t+="a=fmtp:"+n+" "+r.join(";")+"\r\n"}return t},em.parseRtcpFb=function(e){let t=e.substring(e.indexOf(" ")+1).split(" ");return{type:t.shift(),parameter:t.join(" ")}},em.writeRtcpFb=function(e){let t="",n=e.payloadType;return void 0!==e.preferredPayloadType&&(n=e.preferredPayloadType),e.rtcpFeedback&&e.rtcpFeedback.length&&e.rtcpFeedback.forEach(e=>{t+="a=rtcp-fb:"+n+" "+e.type+(e.parameter&&e.parameter.length?" "+e.parameter:"")+"\r\n"}),t},em.parseSsrcMedia=function(e){let t=e.indexOf(" "),n={ssrc:parseInt(e.substring(7,t),10)},r=e.indexOf(":",t);return r>-1?(n.attribute=e.substring(t+1,r),n.value=e.substring(r+1)):n.attribute=e.substring(t+1),n},em.parseSsrcGroup=function(e){let t=e.substring(13).split(" ");return{semantics:t.shift(),ssrcs:t.map(e=>parseInt(e,10))}},em.getMid=function(e){let t=em.matchPrefix(e,"a=mid:")[0];if(t)return t.substring(6)},em.parseFingerprint=function(e){let t=e.substring(14).split(" ");return{algorithm:t[0].toLowerCase(),value:t[1].toUpperCase()}},em.getDtlsParameters=function(e,t){return{role:"auto",fingerprints:em.matchPrefix(e+t,"a=fingerprint:").map(em.parseFingerprint)}},em.writeDtlsParameters=function(e,t){let n="a=setup:"+t+"\r\n";return e.fingerprints.forEach(e=>{n+="a=fingerprint:"+e.algorithm+" "+e.value+"\r\n"}),n},em.parseCryptoLine=function(e){let t=e.substring(9).split(" ");return{tag:parseInt(t[0],10),cryptoSuite:t[1],keyParams:t[2],sessionParams:t.slice(3)}},em.writeCryptoLine=function(e){return"a=crypto:"+e.tag+" "+e.cryptoSuite+" "+("object"==typeof e.keyParams?em.writeCryptoKeyParams(e.keyParams):e.keyParams)+(e.sessionParams?" "+e.sessionParams.join(" "):"")+"\r\n"},em.parseCryptoKeyParams=function(e){if(0!==e.indexOf("inline:"))return null;let t=e.substring(7).split("|");return{keyMethod:"inline",keySalt:t[0],lifeTime:t[1],mkiValue:t[2]?t[2].split(":")[0]:void 0,mkiLength:t[2]?t[2].split(":")[1]:void 0}},em.writeCryptoKeyParams=function(e){return e.keyMethod+":"+e.keySalt+(e.lifeTime?"|"+e.lifeTime:"")+(e.mkiValue&&e.mkiLength?"|"+e.mkiValue+":"+e.mkiLength:"")},em.getCryptoParameters=function(e,t){return em.matchPrefix(e+t,"a=crypto:").map(em.parseCryptoLine)},em.getIceParameters=function(e,t){let n=em.matchPrefix(e+t,"a=ice-ufrag:")[0],r=em.matchPrefix(e+t,"a=ice-pwd:")[0];return n&&r?{usernameFragment:n.substring(12),password:r.substring(10)}:null},em.writeIceParameters=function(e){let t="a=ice-ufrag:"+e.usernameFragment+"\r\na=ice-pwd:"+e.password+"\r\n";return e.iceLite&&(t+="a=ice-lite\r\n"),t},em.parseRtpParameters=function(e){let t={codecs:[],headerExtensions:[],fecMechanisms:[],rtcp:[]},n=em.splitLines(e)[0].split(" ");t.profile=n[2];for(let r=3;r<n.length;r++){let i=n[r],o=em.matchPrefix(e,"a=rtpmap:"+i+" ")[0];if(o){let n=em.parseRtpMap(o),r=em.matchPrefix(e,"a=fmtp:"+i+" ");switch(n.parameters=r.length?em.parseFmtp(r[0]):{},n.rtcpFeedback=em.matchPrefix(e,"a=rtcp-fb:"+i+" ").map(em.parseRtcpFb),t.codecs.push(n),n.name.toUpperCase()){case"RED":case"ULPFEC":t.fecMechanisms.push(n.name.toUpperCase())}}}em.matchPrefix(e,"a=extmap:").forEach(e=>{t.headerExtensions.push(em.parseExtmap(e))});let r=em.matchPrefix(e,"a=rtcp-fb:* ").map(em.parseRtcpFb);return t.codecs.forEach(e=>{r.forEach(t=>{e.rtcpFeedback.find(e=>e.type===t.type&&e.parameter===t.parameter)||e.rtcpFeedback.push(t)})}),t},em.writeRtpDescription=function(e,t){let n="";n+="m="+e+" "+(t.codecs.length>0?"9":"0")+" "+(t.profile||"UDP/TLS/RTP/SAVPF")+" "+t.codecs.map(e=>void 0!==e.preferredPayloadType?e.preferredPayloadType:e.payloadType).join(" ")+"\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\n",t.codecs.forEach(e=>{n+=em.writeRtpMap(e)+em.writeFmtp(e)+em.writeRtcpFb(e)});let r=0;return t.codecs.forEach(e=>{e.maxptime>r&&(r=e.maxptime)}),r>0&&(n+="a=maxptime:"+r+"\r\n"),t.headerExtensions&&t.headerExtensions.forEach(e=>{n+=em.writeExtmap(e)}),n},em.parseRtpEncodingParameters=function(e){let t;let n=[],r=em.parseRtpParameters(e),i=-1!==r.fecMechanisms.indexOf("RED"),o=-1!==r.fecMechanisms.indexOf("ULPFEC"),s=em.matchPrefix(e,"a=ssrc:").map(e=>em.parseSsrcMedia(e)).filter(e=>"cname"===e.attribute),a=s.length>0&&s[0].ssrc,c=em.matchPrefix(e,"a=ssrc-group:FID").map(e=>e.substring(17).split(" ").map(e=>parseInt(e,10)));c.length>0&&c[0].length>1&&c[0][0]===a&&(t=c[0][1]),r.codecs.forEach(e=>{if("RTX"===e.name.toUpperCase()&&e.parameters.apt){let r={ssrc:a,codecPayloadType:parseInt(e.parameters.apt,10)};a&&t&&(r.rtx={ssrc:t}),n.push(r),i&&((r=JSON.parse(JSON.stringify(r))).fec={ssrc:a,mechanism:o?"red+ulpfec":"red"},n.push(r))}}),0===n.length&&a&&n.push({ssrc:a});let l=em.matchPrefix(e,"b=");return l.length&&(l=0===l[0].indexOf("b=TIAS:")?parseInt(l[0].substring(7),10):0===l[0].indexOf("b=AS:")?950*parseInt(l[0].substring(5),10)-16e3:void 0,n.forEach(e=>{e.maxBitrate=l})),n},em.parseRtcpParameters=function(e){let t={},n=em.matchPrefix(e,"a=ssrc:").map(e=>em.parseSsrcMedia(e)).filter(e=>"cname"===e.attribute)[0];n&&(t.cname=n.value,t.ssrc=n.ssrc);let r=em.matchPrefix(e,"a=rtcp-rsize");t.reducedSize=r.length>0,t.compound=0===r.length;let i=em.matchPrefix(e,"a=rtcp-mux");return t.mux=i.length>0,t},em.writeRtcpParameters=function(e){let t="";return e.reducedSize&&(t+="a=rtcp-rsize\r\n"),e.mux&&(t+="a=rtcp-mux\r\n"),void 0!==e.ssrc&&e.cname&&(t+="a=ssrc:"+e.ssrc+" cname:"+e.cname+"\r\n"),t},em.parseMsid=function(e){let t;let n=em.matchPrefix(e,"a=msid:");if(1===n.length)return{stream:(t=n[0].substring(7).split(" "))[0],track:t[1]};let r=em.matchPrefix(e,"a=ssrc:").map(e=>em.parseSsrcMedia(e)).filter(e=>"msid"===e.attribute);if(r.length>0)return{stream:(t=r[0].value.split(" "))[0],track:t[1]}},em.parseSctpDescription=function(e){let t;let n=em.parseMLine(e),r=em.matchPrefix(e,"a=max-message-size:");r.length>0&&(t=parseInt(r[0].substring(19),10)),isNaN(t)&&(t=65536);let i=em.matchPrefix(e,"a=sctp-port:");if(i.length>0)return{port:parseInt(i[0].substring(12),10),protocol:n.fmt,maxMessageSize:t};let o=em.matchPrefix(e,"a=sctpmap:");if(o.length>0){let e=o[0].substring(10).split(" ");return{port:parseInt(e[0],10),protocol:e[1],maxMessageSize:t}}},em.writeSctpDescription=function(e,t){let n=[];return n="DTLS/SCTP"!==e.protocol?["m="+e.kind+" 9 "+e.protocol+" "+t.protocol+"\r\n","c=IN IP4 0.0.0.0\r\n","a=sctp-port:"+t.port+"\r\n"]:["m="+e.kind+" 9 "+e.protocol+" "+t.port+"\r\n","c=IN IP4 0.0.0.0\r\n","a=sctpmap:"+t.port+" "+t.protocol+" 65535\r\n"],void 0!==t.maxMessageSize&&n.push("a=max-message-size:"+t.maxMessageSize+"\r\n"),n.join("")},em.generateSessionId=function(){return Math.random().toString().substr(2,22)},em.writeSessionBoilerplate=function(e,t,n){return"v=0\r\no="+(n||"thisisadapterortc")+" "+(e||em.generateSessionId())+" "+(void 0!==t?t:2)+" IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"},em.getDirection=function(e,t){let n=em.splitLines(e);for(let e=0;e<n.length;e++)switch(n[e]){case"a=sendrecv":case"a=sendonly":case"a=recvonly":case"a=inactive":return n[e].substring(2)}return t?em.getDirection(t):"sendrecv"},em.getKind=function(e){return em.splitLines(e)[0].split(" ")[0].substring(2)},em.isRejected=function(e){return"0"===e.split(" ",2)[1]},em.parseMLine=function(e){let t=em.splitLines(e)[0].substring(2).split(" ");return{kind:t[0],port:parseInt(t[1],10),protocol:t[2],fmt:t.slice(3).join(" ")}},em.parseOLine=function(e){let t=em.matchPrefix(e,"o=")[0].substring(2).split(" ");return{username:t[0],sessionId:t[1],sessionVersion:parseInt(t[2],10),netType:t[3],addressType:t[4],address:t[5]}},em.isValidSDP=function(e){if("string"!=typeof e||0===e.length)return!1;let t=em.splitLines(e);for(let e=0;e<t.length;e++)if(t[e].length<2||"="!==t[e].charAt(1))return!1;return!0},ef=em;let eS=function({window:e}={},t={shimChrome:!0,shimFirefox:!0,shimSafari:!0}){let n=function(e){let t={browser:null,version:null};if(void 0===e||!e.navigator||!e.navigator.userAgent)return t.browser="Not a browser.",t;let{navigator:n}=e;if(n.userAgentData&&n.userAgentData.brands){let e=n.userAgentData.brands.find(e=>"Chromium"===e.brand);if(e)return{browser:"chrome",version:parseInt(e.version,10)}}return n.mozGetUserMedia?(t.browser="firefox",t.version=p(n.userAgent,/Firefox\/(\d+)\./,1)):n.webkitGetUserMedia||!1===e.isSecureContext&&e.webkitRTCPeerConnection?(t.browser="chrome",t.version=p(n.userAgent,/Chrom(e|ium)\/(\d+)\./,2)):e.RTCPeerConnection&&n.userAgent.match(/AppleWebKit\/(\d+)\./)?(t.browser="safari",t.version=p(n.userAgent,/AppleWebKit\/(\d+)\./,1),t.supportsUnifiedPlan=e.RTCRtpTransceiver&&"currentDirection"in e.RTCRtpTransceiver.prototype):t.browser="Not a supported browser.",t}(e),r={browserDetails:n,commonShim:eu,extractVersion:p,disableLog:h,disableWarnings:u,sdp:ef};switch(n.browser){case"chrome":if(!j||!j.shimPeerConnection||!t.shimChrome){f("Chrome shim is not included in this adapter release.");break}if(null===n.version){f("Chrome shim can not determine version, not shimming.");break}f("adapter.js shimming chrome."),r.browserShim=j,ek(e,n),eT(e,n),j.shimGetUserMedia(e,n),j.shimMediaStream(e,n),j.shimPeerConnection(e,n),j.shimOnTrack(e,n),j.shimAddTrackRemoveTrack(e,n),j.shimGetSendersWithDtmf(e,n),j.shimSenderReceiverGetStats(e,n),j.fixNegotiationNeeded(e,n),eg(e,n),ey(e,n),eb(e,n),e_(e,n),eC(e,n),ev(e,n);break;case"firefox":if(!V||!V.shimPeerConnection||!t.shimFirefox){f("Firefox shim is not included in this adapter release.");break}f("adapter.js shimming firefox."),r.browserShim=V,ek(e,n),eT(e,n),V.shimGetUserMedia(e,n),V.shimPeerConnection(e,n),V.shimOnTrack(e,n),V.shimRemoveStream(e,n),V.shimSenderGetStats(e,n),V.shimReceiverGetStats(e,n),V.shimRTCDataChannel(e,n),V.shimAddTransceiver(e,n),V.shimGetParameters(e,n),V.shimCreateOffer(e,n),V.shimCreateAnswer(e,n),eg(e,n),eb(e,n),e_(e,n),eC(e,n);break;case"safari":if(!er||!t.shimSafari){f("Safari shim is not included in this adapter release.");break}f("adapter.js shimming safari."),r.browserShim=er,ek(e,n),eT(e,n),er.shimRTCIceServerUrls(e,n),er.shimCreateOfferLegacy(e,n),er.shimCallbacksAPI(e,n),er.shimLocalStreamsAPI(e,n),er.shimRemoteStreamsAPI(e,n),er.shimTrackEventTransceiver(e,n),er.shimGetUserMedia(e,n),er.shimAudioContext(e,n),eg(e,n),ey(e,n),e_(e,n),eC(e,n),ev(e,n);break;default:f("Unsupported browser!")}return r}({window:"undefined"==typeof window?void 0:window}),eR=eS.default||eS,eP=new class{isWebRTCSupported(){return"undefined"!=typeof RTCPeerConnection}isBrowserSupported(){let e=this.getBrowser(),t=this.getVersion();return!!this.supportedBrowsers.includes(e)&&("chrome"===e?t>=this.minChromeVersion:"firefox"===e?t>=this.minFirefoxVersion:"safari"===e&&!this.isIOS&&t>=this.minSafariVersion)}getBrowser(){return eR.browserDetails.browser}getVersion(){return eR.browserDetails.version||0}isUnifiedPlanSupported(){let e;let t=this.getBrowser(),n=eR.browserDetails.version||0;if("chrome"===t&&n<this.minChromeVersion)return!1;if("firefox"===t&&n>=this.minFirefoxVersion)return!0;if(!window.RTCRtpTransceiver||!("currentDirection"in RTCRtpTransceiver.prototype))return!1;let r=!1;try{(e=new RTCPeerConnection).addTransceiver("audio"),r=!0}catch(e){}finally{e&&e.close()}return r}toString(){return`Supports:
+    browser:${this.getBrowser()}
+    version:${this.getVersion()}
+    isIOS:${this.isIOS}
+    isWebRTCSupported:${this.isWebRTCSupported()}
+    isBrowserSupported:${this.isBrowserSupported()}
+    isUnifiedPlanSupported:${this.isUnifiedPlanSupported()}`}constructor(){this.isIOS="undefined"!=typeof navigator&&["iPad","iPhone","iPod"].includes(navigator.platform),this.supportedBrowsers=["firefox","chrome","safari"],this.minFirefoxVersion=59,this.minChromeVersion=72,this.minSafariVersion=605}},ew=e=>!e||/^[A-Za-z0-9]+(?:[ _-][A-Za-z0-9]+)*$/.test(e),eE=()=>Math.random().toString(36).slice(2),eD={iceServers:[{urls:"stun:stun.l.google.com:19302"},{urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}],sdpSemantics:"unified-plan"},ex=new class extends n{noop(){}blobToArrayBuffer(e,t){let n=new FileReader;return n.onload=function(e){e.target&&t(e.target.result)},n.readAsArrayBuffer(e),n}binaryStringToArrayBuffer(e){let t=new Uint8Array(e.length);for(let n=0;n<e.length;n++)t[n]=255&e.charCodeAt(n);return t.buffer}isSecure(){return"https:"===location.protocol}constructor(...e){super(...e),this.CLOUD_HOST="0.peerjs.com",this.CLOUD_PORT=443,this.chunkedBrowsers={Chrome:1,chrome:1},this.defaultConfig=eD,this.browser=eP.getBrowser(),this.browserVersion=eP.getVersion(),this.pack=o,this.unpack=i,this.supports=function(){let e;let t={browser:eP.isBrowserSupported(),webRTC:eP.isWebRTCSupported(),audioVideo:!1,data:!1,binaryBlob:!1,reliable:!1};if(!t.webRTC)return t;try{let n;e=new RTCPeerConnection(eD),t.audioVideo=!0;try{n=e.createDataChannel("_PEERJSTEST",{ordered:!0}),t.data=!0,t.reliable=!!n.ordered;try{n.binaryType="blob",t.binaryBlob=!eP.isIOS}catch(e){}}catch(e){}finally{n&&n.close()}}catch(e){}finally{e&&e.close()}return t}(),this.validateId=ew,this.randomToken=eE}};(_=P||(P={}))[_.Disabled=0]="Disabled",_[_.Errors=1]="Errors",_[_.Warnings=2]="Warnings",_[_.All=3]="All";var eI=new class{get logLevel(){return this._logLevel}set logLevel(e){this._logLevel=e}log(...e){this._logLevel>=3&&this._print(3,...e)}warn(...e){this._logLevel>=2&&this._print(2,...e)}error(...e){this._logLevel>=1&&this._print(1,...e)}setLogFunction(e){this._print=e}_print(e,...t){let n=["PeerJS: ",...t];for(let e in n)n[e]instanceof Error&&(n[e]="("+n[e].name+") "+n[e].message);e>=3?console.log(...n):e>=2?console.warn("WARNING",...n):e>=1&&console.error("ERROR",...n)}constructor(){this._logLevel=0}},eM={},eO=Object.prototype.hasOwnProperty,ej="~";function eL(){}function eA(e,t,n){this.fn=e,this.context=t,this.once=n||!1}function eB(e,t,n,r,i){if("function"!=typeof n)throw TypeError("The listener must be a function");var o=new eA(n,r||e,i),s=ej?ej+t:t;return e._events[s]?e._events[s].fn?e._events[s]=[e._events[s],o]:e._events[s].push(o):(e._events[s]=o,e._eventsCount++),e}function eF(e,t){0==--e._eventsCount?e._events=new eL:delete e._events[t]}function eU(){this._events=new eL,this._eventsCount=0}Object.create&&(eL.prototype=Object.create(null),new eL().__proto__||(ej=!1)),eU.prototype.eventNames=function(){var e,t,n=[];if(0===this._eventsCount)return n;for(t in e=this._events)eO.call(e,t)&&n.push(ej?t.slice(1):t);return Object.getOwnPropertySymbols?n.concat(Object.getOwnPropertySymbols(e)):n},eU.prototype.listeners=function(e){var t=ej?ej+e:e,n=this._events[t];if(!n)return[];if(n.fn)return[n.fn];for(var r=0,i=n.length,o=Array(i);r<i;r++)o[r]=n[r].fn;return o},eU.prototype.listenerCount=function(e){var t=ej?ej+e:e,n=this._events[t];return n?n.fn?1:n.length:0},eU.prototype.emit=function(e,t,n,r,i,o){var s=ej?ej+e:e;if(!this._events[s])return!1;var a,c,l=this._events[s],p=arguments.length;if(l.fn){switch(l.once&&this.removeListener(e,l.fn,void 0,!0),p){case 1:return l.fn.call(l.context),!0;case 2:return l.fn.call(l.context,t),!0;case 3:return l.fn.call(l.context,t,n),!0;case 4:return l.fn.call(l.context,t,n,r),!0;case 5:return l.fn.call(l.context,t,n,r,i),!0;case 6:return l.fn.call(l.context,t,n,r,i,o),!0}for(c=1,a=Array(p-1);c<p;c++)a[c-1]=arguments[c];l.fn.apply(l.context,a)}else{var d,h=l.length;for(c=0;c<h;c++)switch(l[c].once&&this.removeListener(e,l[c].fn,void 0,!0),p){case 1:l[c].fn.call(l[c].context);break;case 2:l[c].fn.call(l[c].context,t);break;case 3:l[c].fn.call(l[c].context,t,n);break;case 4:l[c].fn.call(l[c].context,t,n,r);break;default:if(!a)for(d=1,a=Array(p-1);d<p;d++)a[d-1]=arguments[d];l[c].fn.apply(l[c].context,a)}}return!0},eU.prototype.on=function(e,t,n){return eB(this,e,t,n,!1)},eU.prototype.once=function(e,t,n){return eB(this,e,t,n,!0)},eU.prototype.removeListener=function(e,t,n,r){var i=ej?ej+e:e;if(!this._events[i])return this;if(!t)return eF(this,i),this;var o=this._events[i];if(o.fn)o.fn!==t||r&&!o.once||n&&o.context!==n||eF(this,i);else{for(var s=0,a=[],c=o.length;s<c;s++)(o[s].fn!==t||r&&!o[s].once||n&&o[s].context!==n)&&a.push(o[s]);a.length?this._events[i]=1===a.length?a[0]:a:eF(this,i)}return this},eU.prototype.removeAllListeners=function(e){var t;return e?(t=ej?ej+e:e,this._events[t]&&eF(this,t)):(this._events=new eL,this._eventsCount=0),this},eU.prototype.off=eU.prototype.removeListener,eU.prototype.addListener=eU.prototype.on,eU.prefixed=ej,eU.EventEmitter=eU,eM=eU,(C=w||(w={})).Data="data",C.Media="media",(b=E||(E={})).BrowserIncompatible="browser-incompatible",b.Disconnected="disconnected",b.InvalidID="invalid-id",b.InvalidKey="invalid-key",b.Network="network",b.PeerUnavailable="peer-unavailable",b.SslUnavailable="ssl-unavailable",b.ServerError="server-error",b.SocketError="socket-error",b.SocketClosed="socket-closed",b.UnavailableID="unavailable-id",b.WebRTC="webrtc",(v=D||(D={})).NegotiationFailed="negotiation-failed",v.ConnectionClosed="connection-closed",(k=x||(x={})).NotOpenYet="not-open-yet",k.MessageToBig="message-too-big",(T=I||(I={})).Binary="binary",T.BinaryUTF8="binary-utf8",T.JSON="json",T.None="raw",(S=M||(M={})).Message="message",S.Disconnected="disconnected",S.Error="error",S.Close="close",(R=O||(O={})).Heartbeat="HEARTBEAT",R.Candidate="CANDIDATE",R.Offer="OFFER",R.Answer="ANSWER",R.Open="OPEN",R.Error="ERROR",R.IdTaken="ID-TAKEN",R.InvalidKey="INVALID-KEY",R.Leave="LEAVE",R.Expire="EXPIRE";var ez={};ez=JSON.parse('{"name":"peerjs","version":"1.5.4","keywords":["peerjs","webrtc","p2p","rtc"],"description":"PeerJS client","homepage":"https://peerjs.com","bugs":{"url":"https://github.com/peers/peerjs/issues"},"repository":{"type":"git","url":"https://github.com/peers/peerjs"},"license":"MIT","contributors":["Michelle Bu <michelle@michellebu.com>","afrokick <devbyru@gmail.com>","ericz <really.ez@gmail.com>","Jairo <kidandcat@gmail.com>","Jonas Gloning <34194370+jonasgloning@users.noreply.github.com>","Jairo Caro-Accino Viciana <jairo@galax.be>","Carlos Caballero <carlos.caballero.gonzalez@gmail.com>","hc <hheennrryy@gmail.com>","Muhammad Asif <capripio@gmail.com>","PrashoonB <prashoonbhattacharjee@gmail.com>","Harsh Bardhan Mishra <47351025+HarshCasper@users.noreply.github.com>","akotynski <aleksanderkotbury@gmail.com>","lmb <i@lmb.io>","Jairooo <jairocaro@msn.com>","Moritz Stückler <moritz.stueckler@gmail.com>","Simon <crydotsnakegithub@gmail.com>","Denis Lukov <denismassters@gmail.com>","Philipp Hancke <fippo@andyet.net>","Hans Oksendahl <hansoksendahl@gmail.com>","Jess <jessachandler@gmail.com>","khankuan <khankuan@gmail.com>","DUODVK <kurmanov.work@gmail.com>","XiZhao <kwang1imsa@gmail.com>","Matthias Lohr <matthias@lohr.me>","=frank tree <=frnktrb@googlemail.com>","Andre Eckardt <aeckardt@outlook.com>","Chris Cowan <agentme49@gmail.com>","Alex Chuev <alex@chuev.com>","alxnull <alxnull@e.mail.de>","Yemel Jardi <angel.jardi@gmail.com>","Ben Parnell <benjaminparnell.94@gmail.com>","Benny Lichtner <bennlich@gmail.com>","fresheneesz <bitetrudpublic@gmail.com>","bob.barstead@exaptive.com <bob.barstead@exaptive.com>","chandika <chandika@gmail.com>","emersion <contact@emersion.fr>","Christopher Van <cvan@users.noreply.github.com>","eddieherm <edhermoso@gmail.com>","Eduardo Pinho <enet4mikeenet@gmail.com>","Evandro Zanatta <ezanatta@tray.net.br>","Gardner Bickford <gardner@users.noreply.github.com>","Gian Luca <gianluca.cecchi@cynny.com>","PatrickJS <github@gdi2290.com>","jonnyf <github@jonathanfoss.co.uk>","Hizkia Felix <hizkifw@gmail.com>","Hristo Oskov <hristo.oskov@gmail.com>","Isaac Madwed <i.madwed@gmail.com>","Ilya Konanykhin <ilya.konanykhin@gmail.com>","jasonbarry <jasbarry@me.com>","Jonathan Burke <jonathan.burke.1311@googlemail.com>","Josh Hamit <josh.hamit@gmail.com>","Jordan Austin <jrax86@gmail.com>","Joel Wetzell <jwetzell@yahoo.com>","xizhao <kevin.wang@cloudera.com>","Alberto Torres <kungfoobar@gmail.com>","Jonathan Mayol <mayoljonathan@gmail.com>","Jefferson Felix <me@jsfelix.dev>","Rolf Erik Lekang <me@rolflekang.com>","Kevin Mai-Husan Chia <mhchia@users.noreply.github.com>","Pepijn de Vos <pepijndevos@gmail.com>","JooYoung <qkdlql@naver.com>","Tobias Speicher <rootcommander@gmail.com>","Steve Blaurock <sblaurock@gmail.com>","Kyrylo Shegeda <shegeda@ualberta.ca>","Diwank Singh Tomer <singh@diwank.name>","Sören Balko <Soeren.Balko@gmail.com>","Arpit Solanki <solankiarpit1997@gmail.com>","Yuki Ito <yuki@gnnk.net>","Artur Zayats <zag2art@gmail.com>"],"funding":{"type":"opencollective","url":"https://opencollective.com/peer"},"collective":{"type":"opencollective","url":"https://opencollective.com/peer"},"files":["dist/*"],"sideEffects":["lib/global.ts","lib/supports.ts"],"main":"dist/bundler.cjs","module":"dist/bundler.mjs","browser-minified":"dist/peerjs.min.js","browser-unminified":"dist/peerjs.js","browser-minified-msgpack":"dist/serializer.msgpack.mjs","types":"dist/types.d.ts","engines":{"node":">= 14"},"targets":{"types":{"source":"lib/exports.ts"},"main":{"source":"lib/exports.ts","sourceMap":{"inlineSources":true}},"module":{"source":"lib/exports.ts","includeNodeModules":["eventemitter3"],"sourceMap":{"inlineSources":true}},"browser-minified":{"context":"browser","outputFormat":"global","optimize":true,"engines":{"browsers":"chrome >= 83, edge >= 83, firefox >= 80, safari >= 15"},"source":"lib/global.ts"},"browser-unminified":{"context":"browser","outputFormat":"global","optimize":false,"engines":{"browsers":"chrome >= 83, edge >= 83, firefox >= 80, safari >= 15"},"source":"lib/global.ts"},"browser-minified-msgpack":{"context":"browser","outputFormat":"esmodule","isLibrary":true,"optimize":true,"engines":{"browsers":"chrome >= 83, edge >= 83, firefox >= 102, safari >= 15"},"source":"lib/dataconnection/StreamConnection/MsgPack.ts"}},"scripts":{"contributors":"git-authors-cli --print=false && prettier --write package.json && git add package.json package-lock.json && git commit -m \\"chore(contributors): update and sort contributors list\\"","check":"tsc --noEmit && tsc -p e2e/tsconfig.json --noEmit","watch":"parcel watch","build":"rm -rf dist && parcel build","prepublishOnly":"npm run build","test":"jest","test:watch":"jest --watch","coverage":"jest --coverage --collectCoverageFrom=\\"./lib/**\\"","format":"prettier --write .","format:check":"prettier --check .","semantic-release":"semantic-release","e2e":"wdio run e2e/wdio.local.conf.ts","e2e:bstack":"wdio run e2e/wdio.bstack.conf.ts"},"devDependencies":{"@parcel/config-default":"^2.9.3","@parcel/packager-ts":"^2.9.3","@parcel/transformer-typescript-tsc":"^2.9.3","@parcel/transformer-typescript-types":"^2.9.3","@semantic-release/changelog":"^6.0.1","@semantic-release/git":"^10.0.1","@swc/core":"^1.3.27","@swc/jest":"^0.2.24","@types/jasmine":"^4.3.4","@wdio/browserstack-service":"^8.11.2","@wdio/cli":"^8.11.2","@wdio/globals":"^8.11.2","@wdio/jasmine-framework":"^8.11.2","@wdio/local-runner":"^8.11.2","@wdio/spec-reporter":"^8.11.2","@wdio/types":"^8.10.4","http-server":"^14.1.1","jest":"^29.3.1","jest-environment-jsdom":"^29.3.1","mock-socket":"^9.0.0","parcel":"^2.9.3","prettier":"^3.0.0","semantic-release":"^21.0.0","ts-node":"^10.9.1","typescript":"^5.0.0","wdio-geckodriver-service":"^5.0.1"},"dependencies":{"@msgpack/msgpack":"^2.8.0","eventemitter3":"^4.0.7","peerjs-js-binarypack":"^2.1.0","webrtc-adapter":"^9.0.0"},"alias":{"process":false,"buffer":false}}');class eN extends eM.EventEmitter{start(e,t){this._id=e;let n=`${this._baseUrl}&id=${e}&token=${t}`;!this._socket&&this._disconnected&&(this._socket=new WebSocket(n+"&version="+ez.version),this._disconnected=!1,this._socket.onmessage=e=>{let t;try{t=JSON.parse(e.data),eI.log("Server message received:",t)}catch(t){eI.log("Invalid server message",e.data);return}this.emit(M.Message,t)},this._socket.onclose=e=>{this._disconnected||(eI.log("Socket closed.",e),this._cleanup(),this._disconnected=!0,this.emit(M.Disconnected))},this._socket.onopen=()=>{this._disconnected||(this._sendQueuedMessages(),eI.log("Socket open"),this._scheduleHeartbeat())})}_scheduleHeartbeat(){this._wsPingTimer=setTimeout(()=>{this._sendHeartbeat()},this.pingInterval)}_sendHeartbeat(){if(!this._wsOpen()){eI.log("Cannot send heartbeat, because socket closed");return}let e=JSON.stringify({type:O.Heartbeat});this._socket.send(e),this._scheduleHeartbeat()}_wsOpen(){return!!this._socket&&1===this._socket.readyState}_sendQueuedMessages(){let e=[...this._messagesQueue];for(let t of(this._messagesQueue=[],e))this.send(t)}send(e){if(this._disconnected)return;if(!this._id){this._messagesQueue.push(e);return}if(!e.type){this.emit(M.Error,"Invalid message");return}if(!this._wsOpen())return;let t=JSON.stringify(e);this._socket.send(t)}close(){this._disconnected||(this._cleanup(),this._disconnected=!0)}_cleanup(){this._socket&&(this._socket.onopen=this._socket.onmessage=this._socket.onclose=null,this._socket.close(),this._socket=void 0),clearTimeout(this._wsPingTimer)}constructor(e,t,n,r,i,o=5e3){super(),this.pingInterval=o,this._disconnected=!0,this._messagesQueue=[],this._baseUrl=(e?"wss://":"ws://")+t+":"+n+r+"peerjs?key="+i}}class e${startConnection(e){let t=this._startPeerConnection();if(this.connection.peerConnection=t,this.connection.type===w.Media&&e._stream&&this._addTracksToConnection(e._stream,t),e.originator){let n=this.connection,r={ordered:!!e.reliable},i=t.createDataChannel(n.label,r);n._initializeDataChannel(i),this._makeOffer()}else this.handleSDP("OFFER",e.sdp)}_startPeerConnection(){eI.log("Creating RTCPeerConnection.");let e=new RTCPeerConnection(this.connection.provider.options.config);return this._setupListeners(e),e}_setupListeners(e){let t=this.connection.peer,n=this.connection.connectionId,r=this.connection.type,i=this.connection.provider;eI.log("Listening for ICE candidates."),e.onicecandidate=e=>{e.candidate&&e.candidate.candidate&&(eI.log(`Received ICE candidates for ${t}:`,e.candidate),i.socket.send({type:O.Candidate,payload:{candidate:e.candidate,type:r,connectionId:n},dst:t}))},e.oniceconnectionstatechange=()=>{switch(e.iceConnectionState){case"failed":eI.log("iceConnectionState is failed, closing connections to "+t),this.connection.emitError(D.NegotiationFailed,"Negotiation of connection to "+t+" failed."),this.connection.close();break;case"closed":eI.log("iceConnectionState is closed, closing connections to "+t),this.connection.emitError(D.ConnectionClosed,"Connection to "+t+" closed."),this.connection.close();break;case"disconnected":eI.log("iceConnectionState changed to disconnected on the connection with "+t);break;case"completed":e.onicecandidate=()=>{}}this.connection.emit("iceStateChanged",e.iceConnectionState)},eI.log("Listening for data channel"),e.ondatachannel=e=>{eI.log("Received data channel");let r=e.channel;i.getConnection(t,n)._initializeDataChannel(r)},eI.log("Listening for remote stream"),e.ontrack=e=>{eI.log("Received remote stream");let r=e.streams[0],o=i.getConnection(t,n);o.type===w.Media&&this._addStreamToMediaConnection(r,o)}}cleanup(){eI.log("Cleaning up PeerConnection to "+this.connection.peer);let e=this.connection.peerConnection;if(!e)return;this.connection.peerConnection=null,e.onicecandidate=e.oniceconnectionstatechange=e.ondatachannel=e.ontrack=()=>{};let t="closed"!==e.signalingState,n=!1,r=this.connection.dataChannel;r&&(n=!!r.readyState&&"closed"!==r.readyState),(t||n)&&e.close()}async _makeOffer(){let e=this.connection.peerConnection,t=this.connection.provider;try{let n=await e.createOffer(this.connection.options.constraints);eI.log("Created offer."),this.connection.options.sdpTransform&&"function"==typeof this.connection.options.sdpTransform&&(n.sdp=this.connection.options.sdpTransform(n.sdp)||n.sdp);try{await e.setLocalDescription(n),eI.log("Set localDescription:",n,`for:${this.connection.peer}`);let r={sdp:n,type:this.connection.type,connectionId:this.connection.connectionId,metadata:this.connection.metadata};if(this.connection.type===w.Data){let e=this.connection;r={...r,label:e.label,reliable:e.reliable,serialization:e.serialization}}t.socket.send({type:O.Offer,payload:r,dst:this.connection.peer})}catch(e){"OperationError: Failed to set local offer sdp: Called in wrong state: kHaveRemoteOffer"!=e&&(t.emitError(E.WebRTC,e),eI.log("Failed to setLocalDescription, ",e))}}catch(e){t.emitError(E.WebRTC,e),eI.log("Failed to createOffer, ",e)}}async _makeAnswer(){let e=this.connection.peerConnection,t=this.connection.provider;try{let n=await e.createAnswer();eI.log("Created answer."),this.connection.options.sdpTransform&&"function"==typeof this.connection.options.sdpTransform&&(n.sdp=this.connection.options.sdpTransform(n.sdp)||n.sdp);try{await e.setLocalDescription(n),eI.log("Set localDescription:",n,`for:${this.connection.peer}`),t.socket.send({type:O.Answer,payload:{sdp:n,type:this.connection.type,connectionId:this.connection.connectionId},dst:this.connection.peer})}catch(e){t.emitError(E.WebRTC,e),eI.log("Failed to setLocalDescription, ",e)}}catch(e){t.emitError(E.WebRTC,e),eI.log("Failed to create answer, ",e)}}async handleSDP(e,t){t=new RTCSessionDescription(t);let n=this.connection.peerConnection,r=this.connection.provider;eI.log("Setting remote description",t);try{await n.setRemoteDescription(t),eI.log(`Set remoteDescription:${e} for:${this.connection.peer}`),"OFFER"===e&&await this._makeAnswer()}catch(e){r.emitError(E.WebRTC,e),eI.log("Failed to setRemoteDescription, ",e)}}async handleCandidate(e){eI.log("handleCandidate:",e);try{await this.connection.peerConnection.addIceCandidate(e),eI.log(`Added ICE candidate for:${this.connection.peer}`)}catch(e){this.connection.provider.emitError(E.WebRTC,e),eI.log("Failed to handleCandidate, ",e)}}_addTracksToConnection(e,t){if(eI.log(`add tracks from stream ${e.id} to peer connection`),!t.addTrack)return eI.error("Your browser does't support RTCPeerConnection#addTrack. Ignored.");e.getTracks().forEach(n=>{t.addTrack(n,e)})}_addStreamToMediaConnection(e,t){eI.log(`add stream ${e.id} to media connection ${t.connectionId}`),t.addStream(e)}constructor(e){this.connection=e}}class eJ extends eM.EventEmitter{emitError(e,t){eI.error("Error:",t),this.emit("error",new eV(`${e}`,t))}}class eV extends Error{constructor(e,t){"string"==typeof t?super(t):(super(),Object.assign(this,t)),this.type=e}}class eG extends eJ{get open(){return this._open}constructor(e,t,n){super(),this.peer=e,this.provider=t,this.options=n,this._open=!1,this.metadata=n.metadata}}class eW extends eG{get type(){return w.Media}get localStream(){return this._localStream}get remoteStream(){return this._remoteStream}_initializeDataChannel(e){this.dataChannel=e,this.dataChannel.onopen=()=>{eI.log(`DC#${this.connectionId} dc connection success`),this.emit("willCloseOnRemote")},this.dataChannel.onclose=()=>{eI.log(`DC#${this.connectionId} dc closed for:`,this.peer),this.close()}}addStream(e){eI.log("Receiving stream",e),this._remoteStream=e,super.emit("stream",e)}handleMessage(e){let t=e.type,n=e.payload;switch(e.type){case O.Answer:this._negotiator.handleSDP(t,n.sdp),this._open=!0;break;case O.Candidate:this._negotiator.handleCandidate(n.candidate);break;default:eI.warn(`Unrecognized message type:${t} from peer:${this.peer}`)}}answer(e,t={}){if(this._localStream){eI.warn("Local stream already exists on this MediaConnection. Are you answering a call twice?");return}for(let n of(this._localStream=e,t&&t.sdpTransform&&(this.options.sdpTransform=t.sdpTransform),this._negotiator.startConnection({...this.options._payload,_stream:e}),this.provider._getMessages(this.connectionId)))this.handleMessage(n);this._open=!0}close(){this._negotiator&&(this._negotiator.cleanup(),this._negotiator=null),this._localStream=null,this._remoteStream=null,this.provider&&(this.provider._removeConnection(this),this.provider=null),this.options&&this.options._stream&&(this.options._stream=null),this.open&&(this._open=!1,super.emit("close"))}constructor(e,t,n){super(e,t,n),this._localStream=this.options._stream,this.connectionId=this.options.connectionId||eW.ID_PREFIX+ex.randomToken(),this._negotiator=new e$(this),this._localStream&&this._negotiator.startConnection({_stream:this._localStream,originator:!0})}}eW.ID_PREFIX="mc_";class eH{_buildRequest(e){let t=this._options.secure?"https":"http",{host:n,port:r,path:i,key:o}=this._options,s=new URL(`${t}://${n}:${r}${i}${o}/${e}`);return s.searchParams.set("ts",`${Date.now()}${Math.random()}`),s.searchParams.set("version",ez.version),fetch(s.href,{referrerPolicy:this._options.referrerPolicy})}async retrieveId(){try{let e=await this._buildRequest("id");if(200!==e.status)throw Error(`Error. Status:${e.status}`);return e.text()}catch(t){eI.error("Error retrieving ID",t);let e="";throw"/"===this._options.path&&this._options.host!==ex.CLOUD_HOST&&(e=" If you passed in a `path` to your self-hosted PeerServer, you'll also need to pass in that same path when creating a new Peer."),Error("Could not get an ID from the server."+e)}}async listAllPeers(){try{let e=await this._buildRequest("peers");if(200!==e.status){if(401===e.status){let e="";throw e=this._options.host===ex.CLOUD_HOST?"It looks like you're using the cloud server. You can email team@peerjs.com to enable peer listing for your API key.":"You need to enable `allow_discovery` on your self-hosted PeerServer to use this feature.",Error("It doesn't look like you have permission to list peers IDs. "+e)}throw Error(`Error. Status:${e.status}`)}return e.json()}catch(e){throw eI.error("Error retrieving list peers",e),Error("Could not get list peers from the server."+e)}}constructor(e){this._options=e}}class eY extends eG{get type(){return w.Data}_initializeDataChannel(e){this.dataChannel=e,this.dataChannel.onopen=()=>{eI.log(`DC#${this.connectionId} dc connection success`),this._open=!0,this.emit("open")},this.dataChannel.onmessage=e=>{eI.log(`DC#${this.connectionId} dc onmessage:`,e.data)},this.dataChannel.onclose=()=>{eI.log(`DC#${this.connectionId} dc closed for:`,this.peer),this.close()}}close(e){if(e?.flush){this.send({__peerData:{type:"close"}});return}this._negotiator&&(this._negotiator.cleanup(),this._negotiator=null),this.provider&&(this.provider._removeConnection(this),this.provider=null),this.dataChannel&&(this.dataChannel.onopen=null,this.dataChannel.onmessage=null,this.dataChannel.onclose=null,this.dataChannel=null),this.open&&(this._open=!1,super.emit("close"))}send(e,t=!1){if(!this.open){this.emitError(x.NotOpenYet,"Connection is not open. You should listen for the `open` event before sending messages.");return}return this._send(e,t)}async handleMessage(e){let t=e.payload;switch(e.type){case O.Answer:await this._negotiator.handleSDP(e.type,t.sdp);break;case O.Candidate:await this._negotiator.handleCandidate(t.candidate);break;default:eI.warn("Unrecognized message type:",e.type,"from peer:",this.peer)}}constructor(e,t,n){super(e,t,n),this.connectionId=this.options.connectionId||eY.ID_PREFIX+eE(),this.label=this.options.label||this.connectionId,this.reliable=!!this.options.reliable,this._negotiator=new e$(this),this._negotiator.startConnection(this.options._payload||{originator:!0,reliable:this.reliable})}}eY.ID_PREFIX="dc_",eY.MAX_BUFFERED_AMOUNT=8388608;class eK extends eY{get bufferSize(){return this._bufferSize}_initializeDataChannel(e){super._initializeDataChannel(e),this.dataChannel.binaryType="arraybuffer",this.dataChannel.addEventListener("message",e=>this._handleDataMessage(e))}_bufferedSend(e){(this._buffering||!this._trySend(e))&&(this._buffer.push(e),this._bufferSize=this._buffer.length)}_trySend(e){if(!this.open)return!1;if(this.dataChannel.bufferedAmount>eY.MAX_BUFFERED_AMOUNT)return this._buffering=!0,setTimeout(()=>{this._buffering=!1,this._tryBuffer()},50),!1;try{this.dataChannel.send(e)}catch(e){return eI.error(`DC#:${this.connectionId} Error when sending:`,e),this._buffering=!0,this.close(),!1}return!0}_tryBuffer(){if(!this.open||0===this._buffer.length)return;let e=this._buffer[0];this._trySend(e)&&(this._buffer.shift(),this._bufferSize=this._buffer.length,this._tryBuffer())}close(e){if(e?.flush){this.send({__peerData:{type:"close"}});return}this._buffer=[],this._bufferSize=0,super.close()}constructor(...e){super(...e),this._buffer=[],this._bufferSize=0,this._buffering=!1}}class eX extends eK{close(e){super.close(e),this._chunkedData={}}_handleDataMessage({data:e}){let t=i(e),n=t.__peerData;if(n){if("close"===n.type){this.close();return}this._handleChunk(t);return}this.emit("data",t)}_handleChunk(e){let t=e.__peerData,n=this._chunkedData[t]||{data:[],count:0,total:e.total};if(n.data[e.n]=new Uint8Array(e.data),n.count++,this._chunkedData[t]=n,n.total===n.count){delete this._chunkedData[t];let e=function(e){let t=0;for(let n of e)t+=n.byteLength;let n=new Uint8Array(t),r=0;for(let t of e)n.set(t,r),r+=t.byteLength;return n}(n.data);this._handleDataMessage({data:e})}}_send(e,t){let n=o(e);if(n instanceof Promise)return this._send_blob(n);if(!t&&n.byteLength>this.chunker.chunkedMTU){this._sendChunks(n);return}this._bufferedSend(n)}async _send_blob(e){let t=await e;if(t.byteLength>this.chunker.chunkedMTU){this._sendChunks(t);return}this._bufferedSend(t)}_sendChunks(e){let t=this.chunker.chunk(e);for(let e of(eI.log(`DC#${this.connectionId} Try to send ${t.length} chunks...`),t))this.send(e,!0)}constructor(e,t,r){super(e,t,r),this.chunker=new n,this.serialization=I.Binary,this._chunkedData={}}}class eq extends eK{_handleDataMessage({data:e}){super.emit("data",e)}_send(e,t){this._bufferedSend(e)}constructor(...e){super(...e),this.serialization=I.None}}class eQ extends eK{_handleDataMessage({data:e}){let t=this.parse(this.decoder.decode(e)),n=t.__peerData;if(n&&"close"===n.type){this.close();return}this.emit("data",t)}_send(e,t){let n=this.encoder.encode(this.stringify(e));if(n.byteLength>=ex.chunkedMTU){this.emitError(x.MessageToBig,"Message too big for JSON channel");return}this._bufferedSend(n)}constructor(...e){super(...e),this.serialization=I.JSON,this.encoder=new TextEncoder,this.decoder=new TextDecoder,this.stringify=JSON.stringify,this.parse=JSON.parse}}class eZ extends eJ{get id(){return this._id}get options(){return this._options}get open(){return this._open}get socket(){return this._socket}get connections(){let e=Object.create(null);for(let[t,n]of this._connections)e[t]=n;return e}get destroyed(){return this._destroyed}get disconnected(){return this._disconnected}_createServerConnection(){let e=new eN(this._options.secure,this._options.host,this._options.port,this._options.path,this._options.key,this._options.pingInterval);return e.on(M.Message,e=>{this._handleMessage(e)}),e.on(M.Error,e=>{this._abort(E.SocketError,e)}),e.on(M.Disconnected,()=>{this.disconnected||(this.emitError(E.Network,"Lost connection to server."),this.disconnect())}),e.on(M.Close,()=>{this.disconnected||this._abort(E.SocketClosed,"Underlying socket is already closed.")}),e}_initialize(e){this._id=e,this.socket.start(e,this._options.token)}_handleMessage(e){let t=e.type,n=e.payload,r=e.src;switch(t){case O.Open:this._lastServerId=this.id,this._open=!0,this.emit("open",this.id);break;case O.Error:this._abort(E.ServerError,n.msg);break;case O.IdTaken:this._abort(E.UnavailableID,`ID "${this.id}" is taken`);break;case O.InvalidKey:this._abort(E.InvalidKey,`API KEY "${this._options.key}" is invalid`);break;case O.Leave:eI.log(`Received leave message from ${r}`),this._cleanupPeer(r),this._connections.delete(r);break;case O.Expire:this.emitError(E.PeerUnavailable,`Could not connect to peer ${r}`);break;case O.Offer:{let e=n.connectionId,t=this.getConnection(r,e);if(t&&(t.close(),eI.warn(`Offer received for existing Connection ID:${e}`)),n.type===w.Media){let i=new eW(r,this,{connectionId:e,_payload:n,metadata:n.metadata});t=i,this._addConnection(r,t),this.emit("call",i)}else if(n.type===w.Data){let i=new this._serializers[n.serialization](r,this,{connectionId:e,_payload:n,metadata:n.metadata,label:n.label,serialization:n.serialization,reliable:n.reliable});t=i,this._addConnection(r,t),this.emit("connection",i)}else{eI.warn(`Received malformed connection type:${n.type}`);return}for(let n of this._getMessages(e))t.handleMessage(n);break}default:{if(!n){eI.warn(`You received a malformed message from ${r} of type ${t}`);return}let i=n.connectionId,o=this.getConnection(r,i);o&&o.peerConnection?o.handleMessage(e):i?this._storeMessage(i,e):eI.warn("You received an unrecognized message:",e)}}}_storeMessage(e,t){this._lostMessages.has(e)||this._lostMessages.set(e,[]),this._lostMessages.get(e).push(t)}_getMessages(e){let t=this._lostMessages.get(e);return t?(this._lostMessages.delete(e),t):[]}connect(e,t={}){if(t={serialization:"default",...t},this.disconnected){eI.warn("You cannot connect to a new Peer because you called .disconnect() on this Peer and ended your connection with the server. You can create a new Peer to reconnect, or call reconnect on this peer if you believe its ID to still be available."),this.emitError(E.Disconnected,"Cannot connect to new Peer after disconnecting from server.");return}let n=new this._serializers[t.serialization](e,this,t);return this._addConnection(e,n),n}call(e,t,n={}){if(this.disconnected){eI.warn("You cannot connect to a new Peer because you called .disconnect() on this Peer and ended your connection with the server. You can create a new Peer to reconnect."),this.emitError(E.Disconnected,"Cannot connect to new Peer after disconnecting from server.");return}if(!t){eI.error("To call a peer, you must provide a stream from your browser's `getUserMedia`.");return}let r=new eW(e,this,{...n,_stream:t});return this._addConnection(e,r),r}_addConnection(e,t){eI.log(`add connection ${t.type}:${t.connectionId} to peerId:${e}`),this._connections.has(e)||this._connections.set(e,[]),this._connections.get(e).push(t)}_removeConnection(e){let t=this._connections.get(e.peer);if(t){let n=t.indexOf(e);-1!==n&&t.splice(n,1)}this._lostMessages.delete(e.connectionId)}getConnection(e,t){let n=this._connections.get(e);if(!n)return null;for(let e of n)if(e.connectionId===t)return e;return null}_delayedAbort(e,t){setTimeout(()=>{this._abort(e,t)},0)}_abort(e,t){eI.error("Aborting!"),this.emitError(e,t),this._lastServerId?this.disconnect():this.destroy()}destroy(){this.destroyed||(eI.log(`Destroy peer with ID:${this.id}`),this.disconnect(),this._cleanup(),this._destroyed=!0,this.emit("close"))}_cleanup(){for(let e of this._connections.keys())this._cleanupPeer(e),this._connections.delete(e);this.socket.removeAllListeners()}_cleanupPeer(e){let t=this._connections.get(e);if(t)for(let e of t)e.close()}disconnect(){if(this.disconnected)return;let e=this.id;eI.log(`Disconnect peer with ID:${e}`),this._disconnected=!0,this._open=!1,this.socket.close(),this._lastServerId=e,this._id=null,this.emit("disconnected",e)}reconnect(){if(this.disconnected&&!this.destroyed)eI.log(`Attempting reconnection to server with ID ${this._lastServerId}`),this._disconnected=!1,this._initialize(this._lastServerId);else if(this.destroyed)throw Error("This peer cannot reconnect to the server. It has already been destroyed.");else if(this.disconnected||this.open)throw Error(`Peer ${this.id} cannot reconnect because it is not disconnected from the server!`);else eI.error("In a hurry? We're still trying to make the initial connection!")}listAllPeers(e=e=>{}){this._api.listAllPeers().then(t=>e(t)).catch(e=>this._abort(E.ServerError,e))}constructor(e,t){let n;if(super(),this._serializers={raw:eq,json:eQ,binary:eX,"binary-utf8":eX,default:eX},this._id=null,this._lastServerId=null,this._destroyed=!1,this._disconnected=!1,this._open=!1,this._connections=new Map,this._lostMessages=new Map,e&&e.constructor==Object?t=e:e&&(n=e.toString()),t={debug:0,host:ex.CLOUD_HOST,port:ex.CLOUD_PORT,path:"/",key:eZ.DEFAULT_KEY,token:ex.randomToken(),config:ex.defaultConfig,referrerPolicy:"strict-origin-when-cross-origin",serializers:{},...t},this._options=t,this._serializers={...this._serializers,...this.options.serializers},"/"===this._options.host&&(this._options.host=window.location.hostname),this._options.path&&("/"!==this._options.path[0]&&(this._options.path="/"+this._options.path),"/"!==this._options.path[this._options.path.length-1]&&(this._options.path+="/")),void 0===this._options.secure&&this._options.host!==ex.CLOUD_HOST?this._options.secure=ex.isSecure():this._options.host==ex.CLOUD_HOST&&(this._options.secure=!0),this._options.logFunction&&eI.setLogFunction(this._options.logFunction),eI.logLevel=this._options.debug||0,this._api=new eH(t),this._socket=this._createServerConnection(),!ex.supports.audioVideo&&!ex.supports.data){this._delayedAbort(E.BrowserIncompatible,"The current browser does not support WebRTC");return}if(n&&!ex.validateId(n)){this._delayedAbort(E.InvalidID,`ID "${n}" is invalid`);return}n?this._initialize(n):this._api.retrieveId().then(e=>this._initialize(e)).catch(e=>this._abort(E.ServerError,e))}}eZ.DEFAULT_KEY="peerjs",window.peerjs={Peer:eZ,util:ex},window.Peer=eZ})();
+//# sourceMappingURL=peerjs.min.js.map
+</script>
+<script>/* Banco de preguntas propio de Trivial Web Online.
+   360 preguntas en español (60 por categoría), escritas para este juego
+   a partir de datos generales verificables. Sin preguntas oficiales de
+   ningún juego comercial. Se generan desde datasets con distractores
+   del mismo campo; el orden de opciones se mezcla en cada partida. */
+"use strict";
+const CATEGORIES = [
+  { id: "geo",    name: "Geografía",            color: "#2563eb", dark: "#1e40af", icon: "🌍" },
+  { id: "show",   name: "Espectáculos",         color: "#ec4899", dark: "#be185d", icon: "🎬" },
+  { id: "hist",   name: "Historia",             color: "#eab308", dark: "#a16207", icon: "🏛️" },
+  { id: "art",    name: "Arte y literatura",    color: "#9333ea", dark: "#6b21a8", icon: "🎨" },
+  { id: "sci",    name: "Ciencia y naturaleza", color: "#16a34a", dark: "#166534", icon: "🔬" },
+  { id: "sport",  name: "Deporte y ocio",       color: "#f97316", dark: "#c2410c", icon: "⚽" },
+];
+
+function _rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function _hash(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(36); }
+
+/* preguntas desde un dataset: qFn(item)->pregunta, aFn(item)->correcta,
+   distractores = respuestas de otros items del mismo dataset */
+function _fromData(cat, items, qFn, aFn, out, limit) {
+  const pool = [...new Set(items.map(aFn))];
+  const list = limit ? items.slice(0, limit) : items;
+  list.forEach((item, i) => {
+    const correct = aFn(item);
+    const rnd = _rng(_hash(cat + qFn(item)).split("").reduce((a, c) => a + c.charCodeAt(0), 7) + i * 131);
+    const wrongs = pool.filter(v => v !== correct).sort(() => rnd() - 0.5).slice(0, 3);
+    out.push({ cat, q: qFn(item), correct, wrongs });
+  });
+}
+/* preguntas de año/número: distractores numéricos plausibles */
+function _fromYears(cat, items, qFn, out) {
+  items.forEach(([name, year], i) => {
+    const offs = [[-10, 5, 17], [-7, 3, 12], [-15, -4, 8], [-3, 6, 20], [-12, 2, 9], [-5, 11, 25]][i % 6];
+    out.push({ cat, q: qFn(name), correct: String(year), wrongs: offs.map(o => String(year + o)) });
+  });
+}
+/* preguntas curadas: [pregunta, correcta, incorrecta1, incorrecta2, incorrecta3] */
+function _curated(cat, rows, out) {
+  rows.forEach(r => out.push({ cat, q: r[0], correct: r[1], wrongs: [r[2], r[3], r[4]] }));
+}
+
+function buildBank() {
+  const B = [];
+  /* ---------------- GEOGRAFÍA (60) ---------------- */
+  const CAPS = [["España","Madrid"],["Francia","París"],["Italia","Roma"],["Alemania","Berlín"],["Portugal","Lisboa"],["Reino Unido","Londres"],["Irlanda","Dublín"],["Países Bajos","Ámsterdam"],["Bélgica","Bruselas"],["Austria","Viena"],["Polonia","Varsovia"],["Grecia","Atenas"],["Suecia","Estocolmo"],["Noruega","Oslo"],["Dinamarca","Copenhague"],["Finlandia","Helsinki"],["Islandia","Reikiavik"],["Hungría","Budapest"],["Chequia","Praga"],["Rumanía","Bucarest"],["Canadá","Ottawa"],["México","Ciudad de México"],["Brasil","Brasilia"],["Argentina","Buenos Aires"],["Chile","Santiago"],["Perú","Lima"],["Colombia","Bogotá"],["Japón","Tokio"],["China","Pekín"],["India","Nueva Delhi"],["Australia","Canberra"],["Egipto","El Cairo"]];
+  _fromData("geo", CAPS, c => `¿Cuál es la capital de ${c[0]}?`, c => c[1], B);            // 32
+  _fromData("geo", CAPS, c => `¿De qué país es capital ${c[1]}?`, c => c[0], B, 12);      // 12
+  _curated("geo", [                                                                        // 16
+    ["¿Cuál es el río más caudaloso del mundo?","El Amazonas","El Nilo","El Danubio","El Misisipi"],
+    ["¿Cuál es el desierto cálido más grande del planeta?","El Sáhara","El Gobi","El Kalahari","El de Atacama"],
+    ["¿Cuál es la montaña más alta de la Tierra?","El Everest","El K2","El Mont Blanc","El Aconcagua"],
+    ["¿Cuál es el océano más grande?","El Pacífico","El Atlántico","El Índico","El Ártico"],
+    ["¿Qué estrecho separa España de Marruecos?","El estrecho de Gibraltar","El canal de la Mancha","El estrecho de Bering","El Bósforo"],
+    ["¿Cuál es la isla más grande del mundo?","Groenlandia","Madagascar","Borneo","Islandia"],
+    ["¿Cuál es el país más grande del mundo por superficie?","Rusia","Canadá","China","Brasil"],
+    ["¿Cuál es el país más pequeño del mundo?","La Ciudad del Vaticano","Mónaco","Malta","Andorra"],
+    ["¿Qué río pasa por París?","El Sena","El Támesis","El Rin","El Loira"],
+    ["¿Qué río pasa por Londres?","El Támesis","El Sena","El Danubio","El Mersey"],
+    ["¿Qué río pasa por Roma?","El Tíber","El Po","El Arno","El Ebro"],
+    ["¿En qué continente está el Kilimanjaro?","África","Asia","América del Sur","Oceanía"],
+    ["¿En qué continente está la cordillera de los Andes?","América del Sur","África","Asia","Europa"],
+    ["¿Qué país alberga la Gran Barrera de Coral?","Australia","México","Sudáfrica","Japón"],
+    ["¿Cuál es el lago más grande del mundo (mar interior)?","El mar Caspio","El lago Victoria","El lago Baikal","El lago Superior"],
+    ["¿Qué cordillera separa España de Francia?","Los Pirineos","Los Alpes","Los Apeninos","Los Cárpatos"],
+  ], B);
+
+  /* ---------------- ESPECTÁCULOS (60) ---------------- */
+  const DIRECTORS = [["El Padrino","Francis Ford Coppola"],["Pulp Fiction","Quentin Tarantino"],["Titanic","James Cameron"],["El Señor de los Anillos: La Comunidad del Anillo","Peter Jackson"],["Matrix","Las hermanas Wachowski"],["Amélie","Jean-Pierre Jeunet"],["El laberinto del fauno","Guillermo del Toro"],["Todo sobre mi madre","Pedro Almodóvar"],["Los otros","Alejandro Amenábar"],["Parásitos","Bong Joon-ho"],["Origen (Inception)","Christopher Nolan"],["El viaje de Chihiro","Hayao Miyazaki"],["Toy Story","John Lasseter"],["Coco","Lee Unkrich"],["Up","Pete Docter"],["La La Land","Damien Chazelle"],["Mad Max: Furia en la carretera","George Miller"],["Alien, el octavo pasajero","Ridley Scott"]];
+  _fromData("show", DIRECTORS, f => `¿Quién dirigió la película «${f[0]}»?`, f => f[1], B);   // 18
+  _fromYears("show", [["Titanic",1997],["Matrix",1999],["El Padrino",1972],["La guerra de las galaxias: Una nueva esperanza",1977],["Parque Jurásico",1993],["Toy Story",1995],["El viaje de Chihiro",2001],["Parásitos",2019],["Coco",2017],["Avatar",2009]],
+    n => `¿En qué año se estrenó «${n}»?`, B);                                                 // 10
+  const ARTISTS = [["The Beatles","Reino Unido"],["ABBA","Suecia"],["Daft Punk","Francia"],["Rosalía","España"],["Shakira","Colombia"],["Bad Bunny","Puerto Rico"],["Björk","Islandia"],["BTS","Corea del Sur"],["AC/DC","Australia"],["U2","Irlanda"],["Rammstein","Alemania"],["Maná","México"],["Soda Stereo","Argentina"],["Queen","Reino Unido"]];
+  _fromData("show", ARTISTS, a => `¿De qué país es originario el artista o grupo ${a[0]}?`, a => a[1], B); // 14
+  _curated("show", [                                                                           // 18
+    ["¿Cuántas teclas tiene un piano estándar?","88","76","96","64"],
+    ["¿Cuántas cuerdas tiene una guitarra clásica?","6","4","5","7"],
+    ["¿Cuántas cuerdas tiene un violín?","4","5","6","3"],
+    ["En «Breaking Bad», ¿cómo se llama el protagonista?","Walter White","Tony Soprano","Dexter Morgan","Don Draper"],
+    ["En la serie «Friends», ¿cómo se llama la cafetería donde se reúnen?","Central Perk","Monk's Café","The Peach Pit","Luke's Diner"],
+    ["¿Qué actor interpreta a Harry Potter en las películas?","Daniel Radcliffe","Rupert Grint","Tom Felton","Elijah Wood"],
+    ["¿Qué actriz interpreta a Hermione Granger en las películas?","Emma Watson","Emma Stone","Bonnie Wright","Evanna Lynch"],
+    ["¿Qué actor interpreta a Frodo en «El Señor de los Anillos»?","Elijah Wood","Orlando Bloom","Viggo Mortensen","Sean Astin"],
+    ["¿Qué instrumento tiene pedales y 47 cuerdas en su versión de concierto?","El arpa","El piano de cola","El órgano","El clavicordio"],
+    ["¿Cómo se llama el premio de cine más famoso de Hollywood?","El Óscar","El BAFTA","El Goya","El César"],
+    ["¿Cómo se llaman los premios del cine español?","Los Goya","Los Ariel","Los Cóndor","Los David"],
+    ["¿Qué saga de películas protagoniza el arqueólogo Indiana Jones?","Indiana Jones","La momia","Tomb Raider","Uncharted"],
+    ["¿Quién compuso la música de «La guerra de las galaxias»?","John Williams","Hans Zimmer","Ennio Morricone","Howard Shore"],
+    ["En música, ¿cuántas notas forman una octava en la escala cromática?","12","7","8","10"],
+    ["¿Qué cantante es conocido como «el Rey del Pop»?","Michael Jackson","Elvis Presley","Prince","Freddie Mercury"],
+    ["¿Qué grupo británico cantó «Bohemian Rhapsody»?","Queen","Led Zeppelin","Pink Floyd","The Rolling Stones"],
+    ["¿En qué ciudad se celebra el festival de cine de la Palma de Oro?","Cannes","Venecia","Berlín","San Sebastián"],
+    ["¿Cómo se llama el festival de música que se celebra en Glastonbury?","Glastonbury Festival","Coachella","Tomorrowland","Primavera Sound"],
+  ], B);
+
+  /* ---------------- HISTORIA (60) ---------------- */
+  _fromYears("hist", [["la caída del Muro de Berlín",1989],["la llegada del ser humano a la Luna",1969],["el inicio de la Segunda Guerra Mundial",1939],["el fin de la Segunda Guerra Mundial en Europa",1945],["el inicio de la Primera Guerra Mundial",1914],["la Revolución francesa (toma de la Bastilla)",1789],["la independencia de Estados Unidos",1776],["la llegada de Colón a América",1492],["la caída del Imperio romano de Occidente",476],["el primer vuelo con motor de los hermanos Wright",1903],["el hundimiento del Titanic",1912],["el inicio de la Guerra Civil española",1936],["la Constitución española vigente",1978],["el ingreso de España en la Comunidad Europea",1986],["la disolución de la Unión Soviética",1991],["los atentados del 11 de septiembre en EE. UU.",2001],["el descubrimiento de la penicilina por Fleming",1928],["la Revolución rusa de Octubre",1917],["la batalla de Lepanto",1571],["la Constitución de Cádiz, «la Pepa»",1812],["la muerte de Franco",1975],["la fundación de la ONU",1945],["el fin de la Primera Guerra Mundial",1918],["el fin de la Guerra Civil española",1939]],
+    n => `¿En qué año ocurrió ${n}?`, B);                                                       // 24
+  const FIGURES = [["Cleopatra","Reina de Egipto"],["Napoleón Bonaparte","Emperador de Francia"],["Winston Churchill","Primer ministro británico en la Segunda Guerra Mundial"],["Mahatma Gandhi","Líder de la independencia de la India"],["Nelson Mandela","Primer presidente democrático de Sudáfrica"],["Julio César","General y dictador romano"],["Alejandro Magno","Rey de Macedonia que conquistó Persia"],["Isabel I de Castilla","Reina que impulsó el viaje de Colón"],["Abraham Lincoln","Presidente de EE. UU. durante la Guerra Civil"],["Simón Bolívar","Libertador de buena parte de Sudamérica"],["Juana de Arco","Heroína francesa de la Guerra de los Cien Años"],["Leonardo da Vinci","Artista e inventor del Renacimiento"],["Marie Curie","Pionera en el estudio de la radiactividad"],["Martín Lutero","Impulsor de la Reforma protestante"],["Catalina la Grande","Emperatriz de Rusia"],["George Washington","Primer presidente de Estados Unidos"],["Atahualpa","Último emperador inca"],["Tutankamón","Faraón egipcio de la tumba intacta hallada en 1922"]];
+  _fromData("hist", FIGURES, f => `¿Quién fue ${f[0]}?`, f => f[1], B);                        // 18
+  _curated("hist", [                                                                           // 18
+    ["¿Qué civilización construyó las pirámides de Guiza?","La egipcia","La maya","La romana","La persa"],
+    ["¿Qué imperio construyó el Coliseo de Roma?","El Imperio romano","El Imperio bizantino","El Imperio otomano","El Imperio persa"],
+    ["¿Quién fue el primer hombre en pisar la Luna?","Neil Armstrong","Buzz Aldrin","Yuri Gagarin","Michael Collins"],
+    ["¿Quién fue la primera persona en viajar al espacio?","Yuri Gagarin","Neil Armstrong","Valentina Tereshkova","Alan Shepard"],
+    ["¿Qué pueblo vikingo llegó a América hacia el año 1000?","Los nórdicos (vikingos)","Los romanos","Los fenicios","Los mongoles"],
+    ["¿Qué ciudad fue capital del Imperio inca?","Cuzco","Tenochtitlan","Quito","Lima"],
+    ["¿Qué civilización fundó Tenochtitlan?","La mexica (azteca)","La maya","La inca","La olmeca"],
+    ["¿Qué invento de Gutenberg revolucionó los libros en el siglo XV?","La imprenta de tipos móviles","El papel moneda","El telescopio","La brújula"],
+    ["¿En qué guerra lucharon los Aliados contra el Eje?","La Segunda Guerra Mundial","La Primera Guerra Mundial","La Guerra Fría","La guerra de Corea"],
+    ["¿Cómo se llamó el periodo de tensión entre EE. UU. y la URSS sin guerra directa?","La Guerra Fría","La Gran Depresión","La Belle Époque","La Reconquista"],
+    ["¿Qué muro dividió una capital europea entre 1961 y 1989?","El Muro de Berlín","La Muralla China","El Muro de Adriano","La Línea Maginot"],
+    ["¿Quién pintó la Capilla Sixtina?","Miguel Ángel","Rafael","Botticelli","Tiziano"],
+    ["¿Qué ruta comercial unía China con Europa en la Antigüedad?","La Ruta de la Seda","La Ruta del Ámbar","El Camino Real","La Vía Apia"],
+    ["¿Qué enfermedad devastó Europa en el siglo XIV?","La peste negra","La viruela","El cólera","La gripe española"],
+    ["¿En qué país se firmó el Tratado de Versalles de 1919?","Francia","Alemania","Reino Unido","Bélgica"],
+    ["¿Quién lideró la expedición que completó la primera vuelta al mundo?","Juan Sebastián Elcano","Fernando de Magallanes","Cristóbal Colón","Vasco da Gama"],
+    ["¿Qué antigua civilización escribió en tablillas cuneiformes?","Los sumerios","Los egipcios","Los griegos","Los fenicios"],
+    ["¿Cuál fue la primera civilización en usar un alfabeto?","Los fenicios","Los romanos","Los chinos","Los mayas"],
+  ], B);
+
+  /* ---------------- ARTE Y LITERATURA (60) ---------------- */
+  const BOOKS = [["Don Quijote de la Mancha","Miguel de Cervantes"],["Cien años de soledad","Gabriel García Márquez"],["La casa de los espíritus","Isabel Allende"],["Orgullo y prejuicio","Jane Austen"],["1984","George Orwell"],["Harry Potter y la piedra filosofal","J. K. Rowling"],["El Hobbit","J. R. R. Tolkien"],["Crimen y castigo","Fiódor Dostoyevski"],["Guerra y paz","León Tolstói"],["Madame Bovary","Gustave Flaubert"],["Los miserables","Victor Hugo"],["El conde de Montecristo","Alejandro Dumas"],["Drácula","Bram Stoker"],["Frankenstein","Mary Shelley"],["Moby Dick","Herman Melville"],["Alicia en el país de las maravillas","Lewis Carroll"],["Peter Pan","J. M. Barrie"],["El principito","Antoine de Saint-Exupéry"],["Rayuela","Julio Cortázar"],["Pedro Páramo","Juan Rulfo"],["La sombra del viento","Carlos Ruiz Zafón"],["Fortunata y Jacinta","Benito Pérez Galdós"],["Rebelión en la granja","George Orwell"],["El Señor de los Anillos","J. R. R. Tolkien"]];
+  _fromData("art", BOOKS, b => `¿Quién escribió «${b[0]}»?`, b => b[1], B);                     // 24
+  _fromData("art", BOOKS.filter((b, i, a) => a.findIndex(x => x[1] === b[1]) === i),
+    b => `¿Cuál de estas obras escribió ${b[1]}?`, b => b[0], B, 8);                           // 8
+  const PAINTINGS = [["La Gioconda","Leonardo da Vinci"],["La noche estrellada","Vincent van Gogh"],["Guernica","Pablo Picasso"],["Las meninas","Diego Velázquez"],["El grito","Edvard Munch"],["La persistencia de la memoria","Salvador Dalí"],["El beso","Gustav Klimt"],["La joven de la perla","Johannes Vermeer"],["El nacimiento de Venus","Sandro Botticelli"],["El jardín de las delicias","El Bosco"],["La libertad guiando al pueblo","Eugène Delacroix"],["Saturno devorando a su hijo","Francisco de Goya"],["La última cena","Leonardo da Vinci"],["Los girasoles","Vincent van Gogh"],["Las señoritas de Aviñón","Pablo Picasso"],["El tres de mayo de 1808","Francisco de Goya"]];
+  _fromData("art", PAINTINGS, p => `¿Quién pintó «${p[0]}»?`, p => p[1], B);                    // 16
+  _curated("art", [                                                                            // 12
+    ["¿Cuántos versos tiene un soneto?","14","12","10","16"],
+    ["¿Qué estructura de sílabas tiene un haiku clásico?","5-7-5","7-5-7","5-5-5","7-7-7"],
+    ["¿En qué ciudad está el Museo del Louvre?","París","Londres","Madrid","Roma"],
+    ["¿En qué ciudad está el Museo del Prado?","Madrid","Barcelona","Sevilla","Valencia"],
+    ["¿Qué movimiento artístico lideró Claude Monet?","El impresionismo","El cubismo","El surrealismo","El barroco"],
+    ["¿Qué movimiento fundaron Picasso y Braque?","El cubismo","El fovismo","El dadaísmo","El pop art"],
+    ["¿Quién escribió las tragedias «Hamlet» y «Macbeth»?","William Shakespeare","Christopher Marlowe","John Milton","Geoffrey Chaucer"],
+    ["¿Qué poeta escribió «Rimas y leyendas»?","Gustavo Adolfo Bécquer","Antonio Machado","Federico García Lorca","Rubén Darío"],
+    ["¿Cómo se llama el arte japonés de doblar papel?","Origami","Ikebana","Kintsugi","Sumi-e"],
+    ["¿Qué instrumento de cuerda frotada es el más grave de la orquesta?","El contrabajo","El violonchelo","La viola","El violín"],
+    ["¿Quién esculpió el «David» de Florencia?","Miguel Ángel","Donatello","Bernini","Rodin"],
+    ["¿Qué género teatral japonés usa máscaras y movimientos muy lentos?","El teatro noh","El kabuki","El bunraku","El kyogen"],
+  ], B);
+
+  /* ---------------- CIENCIA Y NATURALEZA (60) ---------------- */
+  const ELEMENTS = [["Hidrógeno","H"],["Helio","He"],["Oxígeno","O"],["Carbono","C"],["Nitrógeno","N"],["Sodio","Na"],["Potasio","K"],["Calcio","Ca"],["Hierro","Fe"],["Cobre","Cu"],["Plata","Ag"],["Oro","Au"],["Plomo","Pb"],["Estaño","Sn"],["Aluminio","Al"],["Silicio","Si"],["Azufre","S"],["Cloro","Cl"],["Zinc","Zn"],["Mercurio","Hg"]];
+  _fromData("sci", ELEMENTS, e => `¿Cuál es el símbolo químico del ${e[0].toLowerCase()}?`, e => e[1], B); // 20
+  _fromData("sci", ELEMENTS, e => `¿Qué elemento tiene por símbolo «${e[1]}»?`, e => e[0], B, 8);            // 8
+  const PLANETS = ["Mercurio","Venus","Tierra","Marte","Júpiter","Saturno","Urano","Neptuno"];
+  const ORD = ["primero","segundo","tercero","cuarto","quinto","sexto","séptimo","octavo"];
+  PLANETS.forEach((p, i) => {                                                                  // 8
+    const wrongs = PLANETS.filter(x => x !== p).filter((_, j) => j % 2 === i % 2).slice(0, 3);
+    B.push({ cat: "sci", q: `¿Qué planeta es el ${ORD[i]} desde el Sol?`, correct: p, wrongs });
+  });
+  _curated("sci", [                                                                            // 24
+    ["¿Cuál es la fórmula química del agua?","H₂O","CO₂","O₂","H₂O₂"],
+    ["¿A qué velocidad viaja aproximadamente la luz en el vacío?","300.000 km/s","150.000 km/s","30.000 km/s","1.000.000 km/s"],
+    ["¿Cuál es el hueso más largo del cuerpo humano?","El fémur","La tibia","El húmero","El peroné"],
+    ["¿Cuál es el órgano más grande del cuerpo humano?","La piel","El hígado","El corazón","El pulmón"],
+    ["¿Qué forma tiene la molécula de ADN?","Doble hélice","Triple hélice","Anillo simple","Lámina plana"],
+    ["¿Qué gas absorben las plantas para la fotosíntesis?","Dióxido de carbono","Oxígeno","Nitrógeno","Hidrógeno"],
+    ["¿Qué gas liberan las plantas en la fotosíntesis?","Oxígeno","Dióxido de carbono","Metano","Ozono"],
+    ["¿Cuál es el mamífero más grande del mundo?","La ballena azul","El elefante africano","La jirafa","El hipopótamo"],
+    ["¿Cuál es el animal terrestre más rápido?","El guepardo","El león","La gacela","El caballo"],
+    ["¿Cuántos corazones tiene un pulpo?","Tres","Uno","Dos","Cuatro"],
+    ["¿Qué parte de la célula contiene el ADN en los eucariotas?","El núcleo","La mitocondria","El ribosoma","La vacuola"],
+    ["¿A qué temperatura hierve el agua a nivel del mar?","100 °C","90 °C","80 °C","120 °C"],
+    ["¿Cuál es el planeta más grande del sistema solar?","Júpiter","Saturno","Neptuno","Urano"],
+    ["¿Cuál es el planeta más cercano al Sol?","Mercurio","Venus","Marte","La Tierra"],
+    ["¿Qué fuerza nos mantiene pegados al suelo?","La gravedad","El magnetismo","La fricción","La inercia"],
+    ["¿Cuántos lados tiene un hexágono?","Seis","Cinco","Siete","Ocho"],
+    ["¿Qué gas respiramos para vivir y está en el aire al 21 %?","El oxígeno","El nitrógeno","El argón","El dióxido de carbono"],
+    ["¿Cómo se llama el proceso por el que el agua pasa de líquido a gas?","Evaporación","Condensación","Sublimación","Fusión"],
+    ["¿Qué animal es el símbolo de la metamorfosis de oruga a adulto?","La mariposa","La abeja","La hormiga","La libélula"],
+    ["¿Cuántas patas tiene una araña?","Ocho","Seis","Diez","Cuatro"],
+    ["¿Qué unidad mide la intensidad de la corriente eléctrica?","El amperio","El voltio","El ohmio","El vatio"],
+    ["¿Cuál es el metal líquido a temperatura ambiente?","El mercurio","El plomo","El estaño","El aluminio"],
+    ["¿Qué satélite natural orbita la Tierra?","La Luna","Titán","Europa","Fobos"],
+    ["¿Qué capa de la atmósfera nos protege de la radiación ultravioleta?","La capa de ozono","La troposfera","La ionosfera","La exosfera"],
+  ], B);
+
+  /* ---------------- DEPORTE Y OCIO (60) ---------------- */
+  const WC = [[2018,"Francia"],[2014,"Alemania"],[2010,"España"],[2006,"Italia"],[2002,"Brasil"],[1998,"Francia"],[1994,"Brasil"],[1990,"Alemania"],[1986,"Argentina"],[1982,"Italia"],[1978,"Argentina"],[1974,"Alemania"]];
+  _fromData("sport", WC, w => `¿Qué selección ganó el Mundial de fútbol de ${w[0]}?`, w => w[1], B); // 12
+  _fromYears("sport", [["París",2024],["Tokio",2020],["Río de Janeiro",2016],["Londres",2012],["Pekín",2008],["Atenas",2004],["Sídney",2000],["Barcelona",1992],["Los Ángeles",1984],["Moscú",1980]],
+    n => `¿En qué año fueron los Juegos Olímpicos de ${n}?`, B);                                 // 10
+  const CLUBS = [["Ajax","Países Bajos"],["Celtic","Escocia"],["Boca Juniors","Argentina"],["Flamengo","Brasil"],["Al Ahly","Egipto"],["Galatasaray","Turquía"],["Olympiacos","Grecia"],["Rosenborg","Noruega"],["Legia de Varsovia","Polonia"],["Slavia de Praga","Chequia"],["Dinamo de Zagreb","Croacia"],["Anderlecht","Bélgica"],["FC Porto","Portugal"],["Feyenoord","Países Bajos"]];
+  _fromData("sport", CLUBS, c => `¿De qué país es el club de fútbol ${c[0]}?`, c => c[1], B);   // 14
+  _curated("sport", [                                                                          // 24
+    ["¿Cuántos jugadores de un equipo de fútbol hay en el campo?","11","10","9","12"],
+    ["¿Cuántos jugadores de un equipo de baloncesto juegan a la vez?","5","6","4","7"],
+    ["¿Cuántos jugadores de un equipo de voleibol hay en la pista?","6","5","7","4"],
+    ["¿Cuántos jugadores tiene un equipo de rugby union en el campo?","15","13","11","17"],
+    ["¿Cuántos kilómetros tiene un maratón?","42,195 km","40 km","45 km","38,5 km"],
+    ["¿Cuántos anillos tiene el símbolo olímpico?","5","4","6","7"],
+    ["¿Cuántos torneos de Grand Slam de tenis hay al año?","4","3","5","6"],
+    ["¿Sobre qué superficie se juega Roland Garros?","Tierra batida","Hierba","Pista dura","Moqueta"],
+    ["¿Sobre qué superficie se juega Wimbledon?","Hierba","Tierra batida","Pista dura","Arena"],
+    ["¿De qué color es el maillot del líder del Tour de Francia?","Amarillo","Verde","Rosa","Rojo"],
+    ["¿Cuántos hoyos tiene un campo de golf estándar?","18","9","12","24"],
+    ["¿Cuántas entradas tiene un partido de béisbol reglamentario?","9","7","8","10"],
+    ["¿Cuántos periodos tiene un partido de hockey sobre hielo?","3","2","4","5"],
+    ["¿Cuánto mide una piscina olímpica de largo?","50 metros","25 metros","100 metros","33 metros"],
+    ["¿Cuánto mide una vuelta a la pista de atletismo estándar?","400 metros","200 metros","300 metros","500 metros"],
+    ["¿Quién tiene el récord mundial de 100 metros lisos con 9,58 s?","Usain Bolt","Carl Lewis","Tyson Gay","Yohan Blake"],
+    ["¿Qué nadador ganó 28 medallas olímpicas en su carrera?","Michael Phelps","Mark Spitz","Ian Thorpe","Ryan Lochte"],
+    ["En ajedrez, ¿cómo se llama la jugada que termina la partida acorralando al rey?","Jaque mate","Enroque","Jaque","Coronación"],
+    ["¿Cuántas casillas tiene un tablero de ajedrez?","64","81","100","49"],
+    ["¿En qué deporte se usa el término «home run»?","Béisbol","Golf","Tenis","Críquet"],
+    ["¿Cuántos puntos vale un triple en baloncesto?","3","2","4","1"],
+    ["¿Qué país inventó el judo?","Japón","China","Corea del Sur","Tailandia"],
+    ["¿Cómo se llama el torneo de fútbol europeo de clubes más importante?","La Liga de Campeones","La Europa League","La Copa del Rey","La Supercopa"],
+    ["¿Cuánto dura un partido de fútbol reglamentario sin prórroga?","90 minutos","80 minutos","100 minutos","120 minutos"],
+  ], B);
+
+  B.forEach(q => { q.id = q.cat + "-" + _hash(q.q); });
+  return B;
+}
+if (typeof module !== "undefined") module.exports = { CATEGORIES, buildBank };
+</script>
+<script>/* Trivial Web Online — motor del juego (código propio).
+   Modos: local pasa-y-juega, contra bots y online con salas por código
+   (PeerJS, anfitrión autoritativo). Sin cuentas ni claves. */
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const BANK = buildBank();
+const PLAYER_COLORS = ["#dc2626", "#0284c7", "#059669", "#d97706", "#7c3aed", "#db2777"];
+const BOT_NAMES = ["Robo", "Chip", "Pixel", "Tornillo", "Circuito"];
+
+/* ================= TABLERO (grafo) =================
+   Rueda clásica: centro + 6 radios de 5 casillas + anillo de 42 casillas
+   (6 de quesito/HQ al final de cada radio y 6 de «tira otra vez»). */
+const NODES = {};   // id -> {id,x,y,type:'center|ring|spoke|hq|roll',cat,angle}
+const EDGES = {};   // id -> [ids vecinos]
+function addNode(id, x, y, type, cat, angle) { NODES[id] = { id, x, y, type, cat, angle }; EDGES[id] = []; }
+function link(a, b) { EDGES[a].push(b); EDGES[b].push(a); }
+(function buildBoard() {
+  const C = 400;
+  addNode("center", C, C, "center", null, 0);
+  for (let i = 0; i < 42; i++) {
+    const ang = -Math.PI / 2 + i * (Math.PI * 2 / 42);
+    const x = C + Math.cos(ang) * 344, y = C + Math.sin(ang) * 344;
+    if (i % 7 === 0) addNode("r" + i, x, y, "hq", i / 7, ang);
+    else if (i % 7 === 3) addNode("r" + i, x, y, "roll", null, ang);
+    else addNode("r" + i, x, y, "ring", (Math.floor(i / 7) + (i % 7)) % 6, ang);
+  }
+  for (let i = 0; i < 42; i++) link("r" + i, "r" + ((i + 1) % 42));
+  for (let s = 0; s < 6; s++) {
+    const ang = -Math.PI / 2 + s * (Math.PI / 3);
+    let prev = "center";
+    for (let k = 1; k <= 5; k++) {
+      const r = 74 + k * 44; // 118..294
+      const id = `s${s}_${k}`;
+      addNode(id, C + Math.cos(ang) * r, C + Math.sin(ang) * r, "spoke", (s + k) % 6, ang);
+      link(prev, id); prev = id;
+    }
+    link(prev, "r" + (s * 7)); // el radio desemboca en su casilla de quesito
+  }
+})();
+/* Destinos alcanzables en EXACTAMENTE `steps` pasos sin revisitar casillas
+   (elección de dirección incluida). Devuelve Map destino -> camino. */
+function destinations(from, steps) {
+  const out = new Map();
+  const path = [from], seen = new Set([from]);
+  (function dfs(node, left) {
+    if (left === 0) { if (!out.has(node)) out.set(node, path.slice()); return; }
+    for (const nb of EDGES[node]) {
+      if (seen.has(nb)) continue;
+      seen.add(nb); path.push(nb); dfs(nb, left - 1); path.pop(); seen.delete(nb);
+    }
+  })(from, steps);
+  return out;
+}
+function nodeLabel(id) {
+  const n = NODES[id];
+  if (n.type === "center") return "Centro 🏆";
+  if (n.type === "roll") return "Tira otra vez ↻";
+  if (n.type === "hq") return "Quesito de " + CATEGORIES[n.cat].name + " ★";
+  return CATEGORIES[n.cat].name;
+}
+
+/* ================= ESTADO ================= */
+let role = "setup";          // setup | local | host | guest
+let myIndex = -1;            // índice propio en online
+let G = null;                // estado de la partida (autoridad: local/host)
+let decks = {}, deckPtr = {};
+let forcedDice = [];
+let timers = [];
+let lastAnimatedMove = 0;
+let questionReceivedAt = 0;
+function later(fn, ms) { const t = setTimeout(fn, ms); timers.push(t); return t; }
+function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+function newDecks() {
+  decks = {}; deckPtr = {};
+  CATEGORIES.forEach((c, i) => {
+    decks[i] = shuffle(BANK.map((q, idx) => q.cat === c.id ? idx : -1).filter(x => x >= 0));
+    deckPtr[i] = 0;
+  });
+}
+function nextQuestion(catIdx) {
+  if (deckPtr[catIdx] >= decks[catIdx].length) { decks[catIdx] = shuffle(decks[catIdx]); deckPtr[catIdx] = 0; }
+  return BANK[decks[catIdx][deckPtr[catIdx]++]];
+}
+function log(msg) { G.log.push(msg); if (G.log.length > 40) G.log.shift(); }
+function cur() { return G.players[G.turn]; }
+
+function startGame(players, settings) {
+  clearTimers(); newDecks();
+  G = {
+    players: players.map((p, i) => ({
+      name: p.name, color: p.color || PLAYER_COLORS[i % 6], isBot: !!p.isBot,
+      botSkill: p.botSkill || 0.65, node: "center", wedges: [false, false, false, false, false, false],
+      connected: p.connected !== false, peerId: p.peerId || null,
+    })),
+    turn: 0, phase: "roll", dice: null, dests: {}, question: null, reveal: null,
+    picker: null, pickMode: null, winner: null, log: [], chat: G && G.chat ? G.chat : [],
+    settings, lastMove: null, moveSeq: 0, started: true, roomCode: G ? G.roomCode : null,
+  };
+  log(`🎲 ¡Empieza la partida! Tira ${cur().name}.`);
+  afterChange();
+}
+
+/* ================= LÓGICA (autoridad) ================= */
+function expectedActor() {
+  if (!G) return null;
+  if (G.phase === "pickCat") return G.picker;
+  if (["roll", "move", "question"].includes(G.phase)) return G.turn;
+  return null;
+}
+function dispatch(action, actor) {
+  if (role === "guest") { sendToHost({ type: "action", action }); return; }
+  if (!G || G.phase === "over") return;
+  if (action.type === "chat") { addChat(actor, action.text); return; }
+  if (action.type === "skip") { // solo anfitrión, jugador desconectado
+    if (role === "host" && !cur().connected) { log(`⏭️ ${cur().name} está desconectado: turno saltado.`); passTurn(); }
+    return;
+  }
+  if (actor !== expectedActor()) return;
+  if (action.type === "roll" && G.phase === "roll") doRoll();
+  else if (action.type === "move" && G.phase === "move") doMove(action.node);
+  else if (action.type === "answer" && G.phase === "question") doAnswer(action.idx);
+  else if (action.type === "pickCat" && G.phase === "pickCat") askQuestion(action.cat, { final: G.pickMode === "final" });
+}
+function doRoll() {
+  G.dice = forcedDice.length ? forcedDice.shift() : 1 + Math.floor(Math.random() * 6);
+  const dests = destinations(cur().node, G.dice);
+  G.dests = Object.fromEntries(dests);
+  G.phase = "move"; G.reveal = null; G.question = null;
+  sfx("dice");
+  log(`🎲 ${cur().name} saca un ${G.dice}.`);
+  afterChange();
+}
+function doMove(nodeId) {
+  const path = G.dests[nodeId];
+  if (!path) return;
+  cur().node = nodeId;
+  G.moveSeq++; G.lastMove = { id: G.moveSeq, player: G.turn, path };
+  G.dests = {};
+  const n = NODES[nodeId];
+  if (n.type === "roll") {
+    G.phase = "roll"; log(`↻ ${cur().name} cae en «tira otra vez».`);
+    afterChange(); return;
+  }
+  if (n.type === "center") {
+    const wedges = cur().wedges.filter(Boolean).length;
+    if (wedges === 6) {
+      const humanRivals = G.players.map((p, i) => ({ p, i })).filter(x => x.i !== G.turn && !x.p.isBot);
+      log(`🏆 ${cur().name} llega al centro con los 6 quesitos: ¡pregunta final!`);
+      if (!humanRivals.length) { askQuestion(Math.floor(Math.random() * 6), { final: true }); return; }
+      G.phase = "pickCat"; G.pickMode = "final"; G.picker = humanRivals[0].i;
+    } else {
+      log(`◎ ${cur().name} cae en el centro y elige categoría.`);
+      G.phase = "pickCat"; G.pickMode = "center"; G.picker = G.turn;
+    }
+    afterChange(); return;
+  }
+  askQuestion(n.cat, { hq: n.type === "hq" });
+}
+function askQuestion(catIdx, opts = {}) {
+  const q = nextQuestion(catIdx);
+  const options = shuffle([q.correct, ...q.wrongs]);
+  G.question = {
+    cat: catIdx, q: q.q, options, correctIdx: options.indexOf(q.correct),
+    hq: !!opts.hq, final: !!opts.final,
+    seconds: G.settings.timer || 0, endsInMs: (G.settings.timer || 0) * 1000,
+  };
+  G.phase = "question"; G.reveal = null; G.picker = null; G.pickMode = null;
+  questionReceivedAt = Date.now();
+  if (G.settings.timer > 0) {
+    const qid = G.question;
+    later(() => { if (G && G.question === qid && G.phase === "question") doAnswer(-1); }, G.settings.timer * 1000);
+  }
+  afterChange();
+}
+function doAnswer(idx) {
+  const q = G.question; if (!q) return;
+  const wasCorrect = idx === q.correctIdx;
+  G.reveal = { chosen: idx, correctIdx: q.correctIdx, wasCorrect };
+  G.phase = "reveal";
+  const p = cur();
+  if (wasCorrect) {
+    sfx(q.final ? "win" : q.hq ? "wedge" : "correct");
+    if (q.hq && !p.wedges[q.cat]) { p.wedges[q.cat] = true; log(`🧀 ¡${p.name} consigue el quesito de ${CATEGORIES[q.cat].name}! (${p.wedges.filter(Boolean).length}/6)`); }
+    else if (q.final) log(`🏆 ¡${p.name} acierta la pregunta final!`);
+    else log(`✅ ${p.name} acierta y sigue tirando.`);
+  } else {
+    sfx("wrong");
+    log(idx === -1 ? `⏰ A ${p.name} se le acaba el tiempo.` : `❌ ${p.name} falla. La respuesta era «${q.options[q.correctIdx]}».`);
+  }
+  afterChange();
+  later(() => {
+    if (!G || G.phase !== "reveal") return;
+    if (wasCorrect && q.final) { G.phase = "over"; G.winner = G.turn; G.question = null; afterChange(); celebrate(); return; }
+    if (wasCorrect) { G.phase = "roll"; G.question = null; G.reveal = null; log(`🎲 Tira otra vez ${p.name}.`); afterChange(); }
+    else passTurn();
+  }, 1900);
+}
+function passTurn() {
+  G.question = null; G.reveal = null; G.dests = {};
+  G.turn = (G.turn + 1) % G.players.length;
+  G.phase = "roll";
+  log(`➡️ Turno de ${cur().name}.`);
+  afterChange();
+}
+function addChat(actor, text) {
+  text = String(text || "").slice(0, 140).trim();
+  if (!text || actor == null || !G.players[actor]) return;
+  G.chat.push({ name: G.players[actor].name, text });
+  if (G.chat.length > 50) G.chat.shift();
+  afterChange();
+}
+
+/* ================= BOTS ================= */
+function maybeBot() {
+  if (!G || role === "guest" || G.phase === "over") return;
+  const actor = expectedActor();
+  if (actor == null || !G.players[actor].isBot) return;
+  const bot = G.players[actor];
+  if (G.phase === "roll") later(() => dispatch({ type: "roll" }, actor), 750);
+  else if (G.phase === "move") later(() => {
+    const destIds = Object.keys(G.dests);
+    const score = id => {
+      const n = NODES[id];
+      if (n.type === "hq" && !bot.wedges[n.cat]) return 100;
+      if (n.type === "center" && bot.wedges.every(Boolean)) return 100;
+      if (n.type === "roll") return 35;
+      if (n.type === "center") return 18;
+      if (n.type === "hq") return 12;
+      return Math.random() * 10;
+    };
+    destIds.sort((a, b) => score(b) - score(a));
+    dispatch({ type: "move", node: destIds[0] }, actor);
+  }, 850);
+  else if (G.phase === "question") later(() => {
+    if (!G.question) return;
+    const ok = Math.random() < bot.botSkill;
+    const idx = ok ? G.question.correctIdx
+      : shuffle([0, 1, 2, 3].filter(i => i !== G.question.correctIdx))[0];
+    dispatch({ type: "answer", idx }, actor);
+  }, 1100 + Math.random() * 900);
+  else if (G.phase === "pickCat") later(() =>
+    dispatch({ type: "pickCat", cat: Math.floor(Math.random() * 6) }, actor), 700);
+}
+
+/* ================= SINCRONIZACIÓN ONLINE ================= */
+function publicState() {
+  if (!G) return null;
+  const q = G.question ? { ...G.question } : null;
+  if (q && G.phase !== "reveal") delete q.correctIdx;
+  if (q && G.settings.timer > 0 && G.phase === "question")
+    q.endsInMs = Math.max(0, G.settings.timer * 1000 - (Date.now() - questionReceivedAt));
+  return {
+    players: G.players.map(p => ({ name: p.name, color: p.color, isBot: p.isBot, node: p.node, wedges: p.wedges, connected: p.connected })),
+    turn: G.turn, phase: G.phase, dice: G.dice, dests: G.dests, question: q, reveal: G.reveal,
+    picker: G.picker, pickMode: G.pickMode, winner: G.winner, log: G.log, chat: G.chat,
+    settings: G.settings, lastMove: G.lastMove, started: G.started, roomCode: G.roomCode,
+  };
+}
+function afterChange() {
+  render();
+  if (role === "host") broadcast({ type: "state", state: publicState() });
+  maybeBot();
+}
+
+/* ================= TRANSPORTE ONLINE (PeerJS / simulado para tests) ================= */
+const TRANSPORT = new URLSearchParams(location.search).get("transport") === "sim" ? "sim" : "peer";
+const PEER_PREFIX = "trivial-web-online-";
+let hostConns = new Map();   // connId -> {conn, playerIndex}
+let guestConn = null;
+let activePeer = null, activeBC = null;
+function broadcast(msg) { hostConns.forEach(({ conn }) => { try { conn.send(msg); } catch (e) {} }); }
+function sendToHost(msg) { if (guestConn) { try { guestConn.send(msg); } catch (e) {} } }
+
+function wrapPeerConn(c) {
+  const conn = { id: c.peer, _onData: null, _onClose: null, send: d => { try { c.send(d); } catch (e) {} } };
+  c.on("data", d => conn._onData && conn._onData(d));
+  c.on("close", () => conn._onClose && conn._onClose());
+  c.on("error", () => conn._onClose && conn._onClose());
+  return conn;
+}
+function hostTransport(code, onConn, onReady, onError) {
+  if (TRANSPORT === "sim") {
+    activeBC = new BroadcastChannel("two-sim-" + code);
+    const conns = {};
+    activeBC.onmessage = e => {
+      const m = e.data; if (!m || m.to !== "host") return;
+      if (m.data && m.data.type === "__hello") {
+        const conn = { id: m.from, _onData: null, _onClose: null,
+          send: d => activeBC.postMessage({ to: m.from, from: "host", data: d }) };
+        conns[m.from] = conn; onConn(conn);
+      } else if (conns[m.from] && conns[m.from]._onData) conns[m.from]._onData(m.data);
+    };
+    onReady(); return;
+  }
+  if (typeof Peer === "undefined") { onError("PeerJS no ha cargado. Revisa tu conexión y recarga la página."); return; }
+  activePeer = new Peer(PEER_PREFIX + code.toLowerCase(), { debug: 0 });
+  activePeer.on("open", () => onReady());
+  activePeer.on("connection", c => { c.on("open", () => onConn(wrapPeerConn(c))); });
+  activePeer.on("error", err => onError(err.type || String(err)));
+}
+function guestTransport(code, onConn, onError) {
+  if (TRANSPORT === "sim") {
+    const myId = "g" + Math.random().toString(36).slice(2, 9);
+    activeBC = new BroadcastChannel("two-sim-" + code);
+    const conn = { id: myId, _onData: null, _onClose: null,
+      send: d => activeBC.postMessage({ to: "host", from: myId, data: d }) };
+    activeBC.onmessage = e => { const m = e.data; if (m && m.to === myId && conn._onData) conn._onData(m.data); };
+    conn.send({ type: "__hello" }); // antes de onConn: el anfitrión registra la conexión
+    onConn(conn);
+    return;
+  }
+  if (typeof Peer === "undefined") { onError("PeerJS no ha cargado. Revisa tu conexión y recarga la página."); return; }
+  activePeer = new Peer({ debug: 0 });
+  let done = false;
+  const timeout = setTimeout(() => { if (!done) onError("timeout"); }, 15000);
+  activePeer.on("open", () => {
+    const c = activePeer.connect(PEER_PREFIX + code.toLowerCase(), { reliable: true });
+    c.on("open", () => { done = true; clearTimeout(timeout); onConn(wrapPeerConn(c)); });
+    c.on("error", err => { if (!done) { done = true; clearTimeout(timeout); onError(err.type || String(err)); } });
+  });
+  activePeer.on("error", err => { if (!done) { done = true; clearTimeout(timeout); onError(err.type || String(err)); } });
+}
+
+/* ================= ONLINE: SALAS ================= */
+function genCode() {
+  const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  return Array.from({ length: 6 }, () => abc[Math.floor(Math.random() * abc.length)]).join("");
+}
+function onlineStatus(msg, kind) {
+  const el = $("#onlineStatus"); el.textContent = msg; el.className = "status " + (kind || "");
+}
+function lobbyState(players, code, timer) {
+  return { players, turn: 0, phase: "lobby", dice: null, dests: {}, question: null, reveal: null,
+    picker: null, pickMode: null, winner: null, log: [], chat: [], settings: { timer },
+    lastMove: null, started: false, roomCode: code };
+}
+function createRoom() {
+  const name = ($("#onlineName").value || "Jugador 1").trim().slice(0, 16) || "Jugador 1";
+  const timer = parseInt($("#onlineTimer").value, 10) || 0;
+  role = "host"; myIndex = 0;
+  const code = genCode();
+  G = lobbyState([{ name, color: PLAYER_COLORS[0], isBot: false, node: "center",
+    wedges: [false,false,false,false,false,false], connected: true }], code, timer);
+  onlineStatus("Creando sala…");
+  hostTransport(code, conn => {
+    const entry = { conn, playerIndex: null };
+    hostConns.set(conn.id, entry);
+    conn._onData = msg => handleGuestMsg(entry, msg);
+    conn._onClose = () => {
+      if (entry.playerIndex != null && G.players[entry.playerIndex]) {
+        G.players[entry.playerIndex].connected = false;
+        if (G.started) { log(`🔌 ${G.players[entry.playerIndex].name} se ha desconectado.`); afterChange(); }
+        else { G.players.splice(entry.playerIndex, 1); reindexConns(); broadcast({ type: "state", state: publicState() }); render(); }
+      }
+      hostConns.delete(conn.id);
+    };
+  }, () => { onlineStatus("Sala creada. Pasa el código a tus amigos 👇", "ok"); render(); },
+  err => {
+    if (err === "unavailable-id") { onlineStatus("Ese código ya existía, generando otro…"); createRoom(); }
+    else onlineStatus("No se pudo crear la sala (" + err + "). El servicio de conexión no responde; inténtalo de nuevo en un momento.", "error");
+  });
+  render();
+}
+function reindexConns() {
+  // tras quitar a alguien del lobby, reasigna índices y avisa a cada invitado
+  let idx = 1;
+  hostConns.forEach(entry => {
+    if (entry.playerIndex != null) {
+      entry.playerIndex = idx;
+      entry.conn.send({ type: "welcome", index: idx, state: publicState() });
+      idx++;
+    }
+  });
+}
+function handleGuestMsg(entry, msg) {
+  if (!msg) return;
+  if (msg.type === "hello") {
+    const name = String(msg.name || "Jugador").trim().slice(0, 16) || "Jugador";
+    if (G.started) {
+      const idx = G.players.findIndex(p => !p.connected && p.name.toLowerCase() === name.toLowerCase());
+      if (idx >= 0) {
+        entry.playerIndex = idx; G.players[idx].connected = true;
+        log(`🔁 ${name} se ha reconectado.`);
+        entry.conn.send({ type: "welcome", index: idx, state: publicState() });
+        afterChange();
+      } else entry.conn.send({ type: "error", msg: "La partida ya ha empezado. Si te habías desconectado, entra con tu mismo nombre exacto." });
+      return;
+    }
+    if (G.players.length >= 6) { entry.conn.send({ type: "error", msg: "La sala está llena (6 jugadores)." }); return; }
+    const idx = G.players.length;
+    G.players.push({ name, color: PLAYER_COLORS[idx % 6], isBot: false, node: "center",
+      wedges: [false,false,false,false,false,false], connected: true });
+    entry.playerIndex = idx;
+    entry.conn.send({ type: "welcome", index: idx, state: publicState() });
+    broadcast({ type: "state", state: publicState() });
+    render();
+  } else if (msg.type === "action" && entry.playerIndex != null) {
+    dispatch(msg.action, entry.playerIndex);
+  }
+}
+function joinRoom(code) {
+  code = String(code || "").trim().toUpperCase();
+  if (code.length !== 6) { onlineStatus("El código tiene 6 caracteres. Revísalo.", "error"); return; }
+  const name = ($("#onlineName").value || "Jugador 1").trim().slice(0, 16) || "Jugador 1";
+  role = "guest";
+  onlineStatus("Conectando con la sala " + code + "…");
+  guestTransport(code, conn => {
+    guestConn = conn;
+    conn._onData = msg => {
+      if (msg.type === "welcome") {
+        myIndex = msg.index; G = msg.state;
+        onlineStatus(G.started ? "¡Reconectado a la partida!" : "Dentro de la sala. Esperando al anfitrión…", "ok");
+        render();
+      } else if (msg.type === "state") { G = msg.state; render(); }
+      else if (msg.type === "error") onlineStatus(msg.msg, "error");
+    };
+    conn._onClose = () => {
+      if (G && G.started) { G.log.push("🔌 Conexión perdida. Vuelve a unirte con el mismo nombre y código para reconectar."); render(); }
+      else onlineStatus("Conexión cerrada con la sala.", "error");
+    };
+    conn.send({ type: "hello", name });
+  }, err => {
+    const msgs = {
+      "peer-unavailable": "No existe ninguna sala con ese código (o el anfitrión cerró la pestaña).",
+      "timeout": "La sala no responde. Revisa el código y que el anfitrión tenga la pestaña abierta.",
+      "network": "Sin conexión con el servicio de salas. Revisa tu internet e inténtalo otra vez.",
+      "server-error": "El servicio de salas no responde ahora mismo. Inténtalo en un momento.",
+    };
+    onlineStatus(msgs[err] || ("No se pudo conectar (" + err + "). Inténtalo de nuevo."), "error");
+  });
+}
+
+/* ================= SONIDOS (WebAudio) ================= */
+let audioCtx = null, muted = localStorage.getItem("two-muted") === "1";
+function tone(freq, dur, type = "sine", delay = 0, vol = 0.16) {
+  if (muted) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime + delay;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + dur);
+  } catch (e) {}
+}
+function sfx(kind) {
+  if (kind === "dice") [0, 70, 140, 210].forEach((d, i) => tone(180 + i * 60, 0.07, "square", d / 1000, 0.07));
+  else if (kind === "correct") [523, 659, 784].forEach((f, i) => tone(f, 0.16, "sine", i * 0.09));
+  else if (kind === "wrong") { tone(220, 0.25, "sawtooth", 0, 0.08); tone(165, 0.35, "sawtooth", 0.16, 0.08); }
+  else if (kind === "wedge") [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, "triangle", i * 0.11, 0.2));
+  else if (kind === "win") [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, "triangle", i * 0.14, 0.2));
+  else if (kind === "move") tone(340, 0.06, "sine", 0, 0.06);
+}
+function celebrate() {
+  sfx("win");
+  const cv = $("#confettiCanvas"), ctx = cv.getContext("2d");
+  cv.width = innerWidth; cv.height = innerHeight;
+  const colors = CATEGORIES.map(c => c.color);
+  const parts = Array.from({ length: 220 }, () => ({
+    x: Math.random() * cv.width, y: -20 - Math.random() * cv.height * 0.5,
+    w: 6 + Math.random() * 7, h: 8 + Math.random() * 8, vy: 2 + Math.random() * 3.4,
+    vx: -1.6 + Math.random() * 3.2, rot: Math.random() * Math.PI, vr: -0.12 + Math.random() * 0.24,
+    color: colors[Math.floor(Math.random() * 6)],
+  }));
+  const t0 = performance.now();
+  (function frame(t) {
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    parts.forEach(p => {
+      p.x += p.vx; p.y += p.vy; p.rot += p.vr;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = p.color; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
+    });
+    if (t - t0 < 3800) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, cv.width, cv.height);
+  })(t0);
+}
+
+/* ================= TABLERO SVG ================= */
+function wedgePath(cx, cy, r, i) {
+  const a0 = -Math.PI / 2 + i * Math.PI / 3, a1 = a0 + Math.PI / 3;
+  return `M${cx} ${cy} L${cx + Math.cos(a0) * r} ${cy + Math.sin(a0) * r} A${r} ${r} 0 0 1 ${cx + Math.cos(a1) * r} ${cy + Math.sin(a1) * r} Z`;
+}
+function buildBoardSVG() {
+  let s = `<svg viewBox="0 0 800 800" role="img" aria-label="Tablero en forma de rueda con 6 radios y anillo exterior">`;
+  s += `<circle cx="400" cy="400" r="394" fill="#8b5a2b"/><circle cx="400" cy="400" r="382" fill="#fff8ea"/>`;
+  s += `<circle cx="400" cy="400" r="344" fill="none" stroke="#e7dcc3" stroke-width="52"/>`;
+  for (let i = 0; i < 6; i++) {
+    const ang = -Math.PI / 2 + i * Math.PI / 3;
+    s += `<line x1="400" y1="400" x2="${400 + Math.cos(ang) * 344}" y2="${400 + Math.sin(ang) * 344}" stroke="#e7dcc3" stroke-width="46" stroke-linecap="round"/>`;
+  }
+  // centro con los 6 colores
+  for (let i = 0; i < 6; i++) s += `<path d="${wedgePath(400, 400, 60, i)}" fill="${CATEGORIES[i].color}" stroke="#fff8ea" stroke-width="2.5"/>`;
+  s += `<circle cx="400" cy="400" r="60" fill="none" stroke="#5b3a17" stroke-width="3.5"/>`;
+  s += `<g class="node" data-node="center"><circle class="node-shape" cx="400" cy="400" r="60" fill="transparent"/><text x="400" y="414" text-anchor="middle" font-size="34">🏆</text></g>`;
+  for (const id of Object.keys(NODES)) {
+    if (id === "center") continue;
+    const n = NODES[id];
+    const rot = (n.angle * 180 / Math.PI) + 90;
+    const isHQ = n.type === "hq";
+    const w = isHQ ? 56 : 45, h = isHQ ? 46 : 37;
+    const fill = n.type === "roll" ? "#ffffff" : CATEGORIES[n.cat].color;
+    s += `<g class="node" data-node="${id}" transform="rotate(${rot} ${n.x} ${n.y})">` +
+      `<rect class="node-shape" x="${n.x - w / 2}" y="${n.y - h / 2}" width="${w}" height="${h}" rx="9" fill="${fill}" stroke="${isHQ ? "#5b3a17" : "rgba(0,0,0,.28)"}" stroke-width="${isHQ ? 3.5 : 1.6}"/>` +
+      (isHQ ? `<text x="${n.x}" y="${n.y + 8}" text-anchor="middle" font-size="24" fill="#fff" transform="rotate(${-rot} ${n.x} ${n.y})">★</text>` : "") +
+      (n.type === "roll" ? `<text x="${n.x}" y="${n.y + 8}" text-anchor="middle" font-size="23" fill="#374151" font-weight="bold" transform="rotate(${-rot} ${n.x} ${n.y})">↻</text>` : "") +
+      `</g>`;
+  }
+  s += `<g id="tokensLayer"></g></svg>`;
+  $("#boardHolder").innerHTML = s;
+  $("#boardHolder").addEventListener("click", e => {
+    const g = e.target.closest("[data-node]");
+    if (g) tryMove(g.dataset.node);
+  });
+  $("#boardHolder").addEventListener("keydown", e => {
+    const g = e.target.closest && e.target.closest("[data-node]");
+    if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tryMove(g.dataset.node); }
+  });
+}
+function tokenSVG(p, x, y) {
+  let s = `<g class="token" data-token="${esc(p.name)}" transform="translate(${x} ${y})">`;
+  s += `<circle r="17.5" fill="#fffdf6" stroke="${p.color}" stroke-width="4.5"/>`;
+  for (let i = 0; i < 6; i++)
+    s += `<path d="${wedgePath(0, 0, 14.5, i)}" fill="${p.wedges[i] ? CATEGORIES[i].color : "#e9e2cf"}" stroke="#fff" stroke-width="1"/>`;
+  s += `<circle r="6.5" fill="${p.color}" stroke="#fff" stroke-width="1.6"/>`;
+  s += `<text y="3.5" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#fff">${esc((p.name || "?")[0].toUpperCase())}</text></g>`;
+  return s;
+}
+function renderTokens() {
+  const layer = $("#tokensLayer"); if (!layer) return;
+  if (!G || !G.started) { layer.innerHTML = ""; return; }
+  const byNode = {};
+  G.players.forEach((p, i) => { (byNode[p.node] = byNode[p.node] || []).push(i); });
+  const pos = {};
+  Object.entries(byNode).forEach(([node, idxs]) => {
+    idxs.forEach((pi, k) => {
+      const n = NODES[node];
+      if (idxs.length === 1) pos[pi] = [n.x, n.y];
+      else {
+        const a = (k / idxs.length) * Math.PI * 2 - Math.PI / 2;
+        const r = node === "center" ? 34 : 21;
+        pos[pi] = [n.x + Math.cos(a) * r, n.y + Math.sin(a) * r];
+      }
+    });
+  });
+  layer.innerHTML = G.players.map((p, i) => tokenSVG(p, pos[i][0], pos[i][1])).join("");
+  // animación paso a paso del último movimiento
+  const lm = G.lastMove;
+  if (lm && lm.id > lastAnimatedMove && lm.path.length > 1) {
+    lastAnimatedMove = lm.id;
+    const el = layer.children[lm.player];
+    if (!el) return;
+    const pts = lm.path.map(id => [NODES[id].x, NODES[id].y]);
+    pts[pts.length - 1] = pos[lm.player];
+    const stepMs = 210, t0 = performance.now();
+    (function frame(t) {
+      const elNow = $("#tokensLayer") && $("#tokensLayer").children[lm.player];
+      if (!elNow) return;
+      const k = Math.max(0, Math.min(pts.length - 1, (t - t0) / stepMs));
+      const i = Math.floor(k), f = k - i;
+      const a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)];
+      const x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f;
+      elNow.setAttribute("transform", `translate(${x} ${y})`);
+      if (k < pts.length - 1) requestAnimationFrame(frame);
+    })(t0);
+  }
+}
+
+/* ================= RENDER ================= */
+function canAct() {
+  if (!G || !G.started) return false;
+  const actor = expectedActor();
+  if (actor == null) return false;
+  if (role === "guest") return actor === myIndex;
+  if (role === "host") return actor === 0;
+  return !G.players[actor].isBot;
+}
+function myActor() { return role === "host" ? 0 : expectedActor(); }
+function tryMove(nodeId) {
+  if (G && G.phase === "move" && G.dests[nodeId] && canAct()) dispatch({ type: "move", node: nodeId }, myActor());
+}
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+function diceHTML(val, rolling) {
+  const on = new Set(PIPS[val || 1]);
+  return `<div class="dice ${rolling ? "rolling" : ""}" aria-label="Dado: ${val || "?"}">` +
+    Array.from({ length: 9 }, (_, i) => `<span class="pip ${on.has(i) ? "on" : ""}"></span>`).join("") + `</div>`;
+}
+let lastQSig = "";
+function render() {
+  // destinos iluminados
+  document.querySelectorAll("#boardHolder .node").forEach(g => {
+    const isDest = !!(G && G.started && G.phase === "move" && G.dests[g.dataset.node]);
+    g.classList.toggle("dest", isDest);
+    if (isDest) { g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.setAttribute("aria-label", "Mover a " + nodeLabel(g.dataset.node)); }
+    else { g.removeAttribute("tabindex"); g.removeAttribute("role"); }
+  });
+  renderTokens();
+  if (!G) return;
+  if (!G.started) { renderLobby(); return; }
+  $("#setupPanel").classList.add("hidden");
+  $("#gamePanel").classList.remove("hidden");
+  $("#newGameBtn").classList.remove("hidden");
+  $("#chatBox").classList.toggle("hidden", !(role === "host" || role === "guest"));
+  const banner = $("#turnBanner");
+  banner.classList.remove("hidden");
+  banner.textContent = G.phase === "over" ? `🏆 ¡Gana ${G.players[G.winner].name}!`
+    : G.phase === "pickCat" && G.pickMode === "final" ? `🏆 Pregunta final para ${cur().name}`
+    : `Turno de ${cur().name}${cur().isBot ? " 🤖" : ""}`;
+  // jugadores
+  $("#playersBar").innerHTML = G.players.map((p, i) => `
+    <div class="pcard ${i === G.turn && G.phase !== "over" ? "turn" : ""}">
+      <div class="pname" style="color:${p.color}">${esc(p.name)}${i === myIndex && (role === "host" || role === "guest") ? " (tú)" : ""}</div>
+      <svg viewBox="-20 -20 40 40">${[0,1,2,3,4,5].map(k =>
+        `<path d="${wedgePath(0, 0, 17, k)}" fill="${p.wedges[k] ? CATEGORIES[k].color : "#e9e2cf"}" stroke="#fff" stroke-width="1.4"/>`).join("")}
+        <circle r="6" fill="${p.color}" stroke="#fff" stroke-width="1.6"/></svg>
+      <div class="ptag">${p.wedges.filter(Boolean).length}/6 quesitos${p.isBot ? " · 🤖 bot" : ""}${p.connected === false ? ' · <span class="offline">desconectado</span>' : ""}</div>
+    </div>`).join("");
+  renderAction();
+  renderQuestion();
+  $("#logBox").innerHTML = G.log.slice().reverse().map(m => `<div>${esc(m)}</div>`).join("");
+  $("#chatMsgs").innerHTML = (G.chat || []).map(m => `<div><b>${esc(m.name)}:</b> ${esc(m.text)}</div>`).join("");
+  const cm = $("#chatMsgs"); cm.scrollTop = cm.scrollHeight;
+  if (G.phase === "over" && G.winner != null) {
+    $("#winTitle").textContent = `¡${G.players[G.winner].name} gana la partida!`;
+    $("#winText").textContent = "Los 6 quesitos y la pregunta final del centro. 🎉";
+    $("#winModal").classList.remove("hidden");
+  }
+}
+function renderLobby() {
+  $("#lobbyBox").classList.remove("hidden");
+  $("#roomCodeText").textContent = G.roomCode || "";
+  $("#lobbyPlayers").innerHTML = G.players.map((p, i) =>
+    `<li><span style="color:${p.color}">●</span> ${esc(p.name)}${i === 0 ? " 👑 anfitrión" : ""}${i === myIndex ? " (tú)" : ""}</li>`).join("");
+  const isHost = role === "host";
+  $("#startOnlineBtn").classList.toggle("hidden", !isHost);
+  $("#startOnlineBtn").disabled = G.players.length < 2;
+  $("#startOnlineBtn").textContent = G.players.length < 2
+    ? "Esperando jugadores (mínimo 2)…" : `▶ Empezar partida (${G.players.length} jugadores)`;
+  $("#lobbyWait").classList.toggle("hidden", isHost);
+}
+function renderAction() {
+  const box = $("#actionBox");
+  const actor = expectedActor();
+  const actorName = actor != null ? G.players[actor].name : "";
+  const mine = canAct();
+  let h = "";
+  if (G.phase === "roll") {
+    h += `<div class="action-title">${mine ? "¡Tu turno!" : "Turno de " + esc(cur().name)}</div>`;
+    if (G.dice) h += `<div class="dice-scene">${diceHTML(G.dice)}</div>`;
+    h += mine ? `<button class="primary big" id="rollBtn">🎲 Tirar el dado</button>`
+      : `<p class="action-sub">${cur().isBot ? "🤖 " + esc(cur().name) + " está pensando…" : "Esperando a que " + esc(cur().name) + " tire…"}</p>`;
+  } else if (G.phase === "move") {
+    h += `<div class="action-title">${esc(cur().name)} saca un ${G.dice}</div>
+          <div class="dice-scene">${diceHTML(G.dice, true)}</div>
+          <p class="action-sub">${mine ? "Elige un destino iluminado en el tablero o aquí:" : "Eligiendo destino…"}</p>`;
+    if (mine) h += `<div class="dest-list">` + Object.keys(G.dests).map(id => {
+      const n = NODES[id];
+      const bg = n.type === "roll" ? "#374151" : n.type === "center" ? "#b45309" : CATEGORIES[n.cat].color;
+      return `<button class="dest-btn" data-dest="${id}" style="background:${bg}">${esc(nodeLabel(id))}</button>`;
+    }).join("") + `</div>`;
+  } else if (G.phase === "pickCat") {
+    const final = G.pickMode === "final";
+    h += `<div class="action-title">${final ? "🏆 Pregunta final" : "◎ Centro"}</div>
+      <p class="action-sub">${final
+        ? (mine ? `Elige la categoría de la pregunta final de ${esc(cur().name)}:` : `${esc(actorName)} elige la categoría final…`)
+        : (mine ? "Elige categoría para tu pregunta:" : esc(cur().name) + " elige categoría…")}</p>`;
+    if (mine) h += `<div class="cat-pick">` + CATEGORIES.map((c, i) =>
+      `<button data-cat="${i}" style="background:${c.color}">${c.icon} ${c.name}</button>`).join("") + `</div>`;
+  } else if (G.phase === "question") {
+    h += `<div class="action-title">${G.question.final ? "🏆 ¡Pregunta final!" : G.question.hq ? "★ ¡Casilla de quesito!" : "Pregunta para " + esc(cur().name)}</div>`;
+  } else if (G.phase === "reveal") {
+    h += `<div class="action-title">${G.reveal.wasCorrect ? "✅ ¡Correcto!" : "❌ Incorrecto"}</div>`;
+  } else if (G.phase === "over") {
+    h += `<div class="action-title">🏆 ¡${esc(G.players[G.winner].name)} gana!</div>`;
+  }
+  if (role === "host" && G.phase !== "over" && !cur().connected)
+    h += `<button class="primary" id="skipBtn">⏭️ Saltar turno de ${esc(cur().name)} (desconectado)</button>`;
+  box.innerHTML = h;
+  const rb = $("#rollBtn"); if (rb) rb.onclick = () => dispatch({ type: "roll" }, myActor());
+  box.querySelectorAll("[data-dest]").forEach(b => b.onclick = () => tryMove(b.dataset.dest));
+  box.querySelectorAll("[data-cat]").forEach(b => b.onclick = () =>
+    dispatch({ type: "pickCat", cat: parseInt(b.dataset.cat, 10) }, myActor()));
+  const sb = $("#skipBtn"); if (sb) sb.onclick = () => dispatch({ type: "skip" }, 0);
+}
+function renderQuestion() {
+  const box = $("#questionBox");
+  const q = G.question;
+  if (!q || (G.phase !== "question" && G.phase !== "reveal")) { box.classList.add("hidden"); box.innerHTML = ""; lastQSig = ""; return; }
+  const sig = q.q + "|" + G.turn;
+  if (sig !== lastQSig) { lastQSig = sig; questionReceivedAt = Date.now(); }
+  const cat = CATEGORIES[q.cat];
+  const mine = canAct() && G.phase === "question";
+  let h = "";
+  if (q.seconds > 0 && G.phase === "question") h += `<div class="timerbar"><div id="timerFill" style="width:100%"></div></div>`;
+  h += `<span class="q-cat" style="background:${cat.color}">${cat.icon} ${cat.name}${q.hq ? " · ★ quesito" : ""}${q.final ? " · 🏆 final" : ""}</span>`;
+  h += `<div class="q-text">${esc(q.q)}</div><div class="q-opts">`;
+  q.options.forEach((opt, i) => {
+    let cls = "";
+    if (G.phase === "reveal") {
+      if (i === G.reveal.correctIdx) cls = "correct";
+      else if (i === G.reveal.chosen) cls = "wrong";
+    }
+    h += `<button class="q-opt ${cls}" data-opt="${i}" ${mine ? "" : "disabled"}><span class="key">${i + 1}</span>${esc(opt)}</button>`;
+  });
+  h += `</div>`;
+  if (G.phase === "reveal") {
+    h += `<div class="q-feedback">${G.reveal.wasCorrect
+      ? (q.final ? "🏆 ¡Ha ganado la partida!" : q.hq ? "🧀 ¡Quesito conseguido!" : "✅ Sigue tirando…")
+      : G.reveal.chosen === -1 ? "⏰ ¡Tiempo agotado!" : "❌ Pasa el turno…"}</div>`;
+  } else if (!mine) {
+    h += `<p class="action-sub" style="text-align:center">${cur().isBot ? "🤖 " + esc(cur().name) + " está pensando…" : "Responde " + esc(cur().name) + "…"}</p>`;
+  }
+  box.innerHTML = h;
+  box.classList.remove("hidden");
+  box.querySelectorAll("[data-opt]").forEach(b => b.onclick = () =>
+    dispatch({ type: "answer", idx: parseInt(b.dataset.opt, 10) }, myActor()));
+}
+setInterval(() => {
+  const fill = $("#timerFill");
+  if (!fill || !G || !G.question || G.phase !== "question") return;
+  const total = G.question.seconds * 1000;
+  const left = Math.max(0, (G.question.endsInMs || total) - (Date.now() - questionReceivedAt));
+  fill.style.width = (100 * left / total) + "%";
+  fill.style.background = left < 6000 ? "#dc2626" : "#b45309";
+}, 200);
+
+/* ================= SETUP / UI ================= */
+function renderLocalRows() {
+  const n = parseInt($("#localCount").value, 10);
+  const prev = [...document.querySelectorAll("#localRows input[type=text]")].map(i => i.value);
+  $("#localRows").innerHTML = Array.from({ length: n }, (_, i) => `
+    <div class="player-row">
+      <input type="color" value="${PLAYER_COLORS[i]}" aria-label="Color del jugador ${i + 1}">
+      <input type="text" maxlength="16" value="${esc(prev[i] || "Jugador " + (i + 1))}" aria-label="Nombre del jugador ${i + 1}">
+    </div>`).join("");
+}
+function initUI() {
+  buildBoardSVG();
+  $("#catsLegend").innerHTML = CATEGORIES.map(c =>
+    `<div class="cat-chip"><span class="cat-dot" style="background:${c.color}"></span>${c.icon} ${c.name}</div>`).join("");
+  document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+    document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x === t));
+    ["local", "bots", "online"].forEach(k => $("#tab-" + k).classList.toggle("hidden", k !== t.dataset.tab));
+  });
+  $("#localCount").onchange = renderLocalRows;
+  renderLocalRows();
+  $("#startLocalBtn").onclick = () => {
+    const rows = [...document.querySelectorAll("#localRows .player-row")];
+    const players = rows.map((r, i) => ({
+      name: (r.querySelector("input[type=text]").value || "Jugador " + (i + 1)).trim().slice(0, 16) || "Jugador " + (i + 1),
+      color: r.querySelector("input[type=color]").value,
+    }));
+    role = "local"; myIndex = -1;
+    startGame(players, { timer: parseInt($("#localTimer").value, 10) || 0 });
+  };
+  $("#startBotsBtn").onclick = () => {
+    const name = ($("#botHumanName").value || "Jugador 1").trim().slice(0, 16) || "Jugador 1";
+    const nb = parseInt($("#botCount").value, 10);
+    const skill = parseFloat($("#botDiff").value);
+    const players = [{ name, color: PLAYER_COLORS[0] }];
+    for (let i = 0; i < nb; i++)
+      players.push({ name: "🤖 " + BOT_NAMES[i], color: PLAYER_COLORS[i + 1], isBot: true, botSkill: skill });
+    role = "local"; myIndex = 0;
+    startGame(players, { timer: parseInt($("#botTimer").value, 10) || 0 });
+  };
+  $("#createRoomBtn").onclick = createRoom;
+  $("#joinRoomBtn").onclick = () => joinRoom($("#joinCode").value);
+  $("#joinCode").addEventListener("keydown", e => { if (e.key === "Enter") joinRoom($("#joinCode").value); });
+  $("#startOnlineBtn").onclick = () => {
+    if (role !== "host" || !G || G.players.length < 2) return;
+    startGame(G.players, G.settings);
+  };
+  $("#copyCodeBtn").onclick = async () => {
+    const code = G && G.roomCode;
+    if (!code) return;
+    try { await navigator.clipboard.writeText(code); onlineStatus("Código copiado: " + code, "ok"); }
+    catch (e) { onlineStatus("Código de sala: " + code); }
+  };
+  const sendChat = () => {
+    const v = $("#chatInput").value.trim();
+    if (!v) return;
+    $("#chatInput").value = "";
+    dispatch({ type: "chat", text: v }, role === "host" ? 0 : myIndex);
+  };
+  $("#chatSend").onclick = sendChat;
+  $("#chatInput").addEventListener("keydown", e => { if (e.key === "Enter") sendChat(); });
+  $("#rulesBtn").onclick = () => $("#rulesModal").classList.remove("hidden");
+  $("#closeRulesBtn").onclick = () => $("#rulesModal").classList.add("hidden");
+  $("#rulesModal").addEventListener("click", e => { if (e.target.id === "rulesModal") e.target.classList.add("hidden"); });
+  $("#newGameBtn").onclick = () => location.reload();
+  $("#winAgainBtn").onclick = () => location.reload();
+  const sb = $("#soundBtn");
+  const paintSound = () => sb.textContent = muted ? "🔇" : "🔊";
+  paintSound();
+  sb.onclick = () => { muted = !muted; localStorage.setItem("two-muted", muted ? "1" : "0"); paintSound(); if (!muted) sfx("correct"); };
+  document.addEventListener("keydown", e => {
+    if (!G || !G.started || e.target.matches("input,select,textarea")) return;
+    if (e.code === "Space" && G.phase === "roll" && canAct() && !e.target.closest("button")) {
+      e.preventDefault(); dispatch({ type: "roll" }, myActor());
+    } else if (["1", "2", "3", "4"].includes(e.key) && G.phase === "question" && canAct()) {
+      dispatch({ type: "answer", idx: parseInt(e.key, 10) - 1 }, myActor());
+    }
+  });
+  // enlace con código: ?code=ABC123 abre la pestaña online con el código puesto
+  const codeParam = new URLSearchParams(location.search).get("code");
+  if (codeParam) {
+    document.querySelector('[data-tab="online"]').click();
+    $("#joinCode").value = codeParam.toUpperCase().slice(0, 6);
+  }
+  render();
+}
+document.addEventListener("DOMContentLoaded", initUI);
+
+/* API de depuración/tests (no visible en la interfaz) */
+window.TWO = {
+  bank: BANK, categories: CATEGORIES, nodes: NODES, edges: EDGES, destinations,
+  state: () => G, role: () => role, myIndex: () => myIndex,
+  forceDice: (...vals) => { forcedDice.push(...vals); },
+  dispatch: action => dispatch(action, myActor()),
+  startLocal: (names, timer = 0) => {
+    role = "local"; myIndex = -1;
+    startGame(names.map((name, i) => ({ name, color: PLAYER_COLORS[i] })), { timer });
+  },
+  debug: {
+    teleport: (i, node) => { G.players[i].node = node; afterChange(); },
+    setWedges: (i, cats) => { G.players[i].wedges = [0,1,2,3,4,5].map(k => cats.includes(k)); afterChange(); },
+    setTurn: i => { G.turn = i; G.phase = "roll"; G.question = null; G.dests = {}; afterChange(); },
+    correctIdx: () => G.question ? G.question.correctIdx : null,
+  },
+};
+</script>
+</body>
+</html>
