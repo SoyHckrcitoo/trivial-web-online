@@ -59,6 +59,7 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
 .status{margin-top:10px;font-size:14px;min-height:20px}
 .status.error{color:#b91c1c;font-weight:700}
 .status.ok{color:#166534;font-weight:700}
+.online-diag{margin-top:4px;font-size:11px;line-height:1.5;color:#6b7280;word-break:break-word}
 .room-code{background:#fef3c7;border:2px dashed var(--accent);border-radius:12px;padding:12px;text-align:center;font-size:17px;margin-top:12px}
 .room-code strong{font-size:26px;letter-spacing:5px}
 .lobby-players{list-style:none;padding:0;margin:12px 0}
@@ -311,6 +312,7 @@ body{padding-bottom:env(safe-area-inset-bottom)}
           <button id="joinRoomBtn" class="primary">Unirse</button>
         </div>
         <div id="onlineStatus" class="status" role="status"></div>
+        <div id="onlineDiag" class="online-diag hidden"></div>
         <div id="lobbyBox" class="hidden">
           <div class="room-code">Código de sala: <strong id="roomCodeText"></strong>
             <button id="copyCodeBtn" class="mini">Copiar código</button>
@@ -1079,7 +1081,8 @@ function publicState() {
   return {
     players: G.players.map(p => ({ name: p.name, color: p.color, isBot: p.isBot, node: p.node, wedges: p.wedges, connected: p.connected })),
     turn: G.turn, phase: G.phase, dice: G.dice, dests: G.dests, question: q, reveal: G.reveal,
-    picker: G.picker, pickMode: G.pickMode, judge: G.judge ?? null, winner: G.winner, log: G.log, chat: G.chat,
+    picker: G.picker, pickMode: G.pickMode, judge: G.judge ?? null, winner: G.winner,
+    log: G.log.slice(-20), chat: G.chat.slice(-25),
     settings: G.settings, lastMove: G.lastMove, started: G.started, roomCode: G.roomCode,
   };
 }
@@ -1090,7 +1093,7 @@ function afterChange() {
   maybeBot();
 }
 
-/* ================= TRANSPORTE ONLINE v4 (relay MQTT + PeerJS / sim) =================
+/* ================= TRANSPORTE ONLINE v5 (relay HTTPS 443 + MQTT + PeerJS / sim) =================
    v3 dependía de WebRTC directo (PeerJS) y sin TURN la unión fallaba en
    redes con NAT simétrica/CGNAT y en el navegador en la nube. v4 añade un
    relay por WebSocket (MQTT 3.1.1 sobre WSS contra brokers públicos sin
@@ -1107,9 +1110,8 @@ function afterChange() {
    conozca el código puede entrar (igual que en v3); no mandes datos
    personales por el chat. Detalle en auditoria-v4.md. */
 const URL_PARAMS = new URLSearchParams(location.search);
-const TRANSPORT = URL_PARAMS.get("transport") === "sim" ? "sim"
-  : URL_PARAMS.get("transport") === "relay" ? "relay"
-  : URL_PARAMS.get("transport") === "peer" ? "peer" : "auto";
+const TRANSPORT = ["sim", "relay", "https", "peer"].includes(URL_PARAMS.get("transport"))
+  ? URL_PARAMS.get("transport") : "auto";
 const PEER_PREFIX = "trivial-web-online-";
 const ICE_SERVERS = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302",
@@ -1127,6 +1129,43 @@ const RELAY_BROKERS = [
   "wss://broker.hivemq.com:8884/mqtt",
   "wss://test.mosquitto.org:8081/mqtt",
 ];
+/* Relay HTTPS puerto 443 (v5): instancias ntfy públicas sin cuenta.
+   Publicar = POST fetch, suscribirse = EventSource (SSE), todo por 443,
+   que es lo que ninguna red bloquea (los WSS a 8084/8884/8081 sí pueden
+   estar bloqueados: así falló la v4 en la web real). Tres instancias en
+   paralelo por si una bloquea publicar desde webs o limita el ritmo.
+   Límites ntfy: mensaje <=4096 bytes (comprimimos/fragmentamos) y ritmo
+   limitado (cola con coalescencia; el ping no quema cuota). */
+const HTTPS_RELAYS = [
+  "https://ntfy.sh",
+  "https://ntfy.envs.net",
+  "https://ntfy.adminforge.de",
+];
+function httpsRelays() {
+  // Override solo para tests locales (?https=http://127.0.0.1:PUERTO)
+  const o = URL_PARAMS.get("https");
+  if (o) {
+    try {
+      const u = new URL(o);
+      if ((u.protocol === "http:" || u.protocol === "https:") &&
+          ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)) return [o.replace(/\/$/, "")];
+    } catch (e) {}
+  }
+  return HTTPS_RELAYS;
+}
+/* Diagnóstico visible en letra pequeña (sin abrir consola) */
+let onlineDiagLines = [];
+function setOnlineDiag(lines) {
+  onlineDiagLines = lines.slice(-8);
+  const el = document.querySelector("#onlineDiag");
+  if (el) {
+    el.textContent = onlineDiagLines.join(" · ");
+    el.classList.toggle("hidden", !onlineDiagLines.length);
+  }
+}
+function diagNote(line) {
+  if (!onlineDiagLines.includes(line)) setOnlineDiag([...onlineDiagLines, line]);
+}
 function relayBrokers() {
   // Override solo para tests locales (?relay=ws://127.0.0.1:PUERTO/mqtt):
   // un enlace de invitación no puede apuntar a un broker de un atacante.
@@ -1155,6 +1194,11 @@ let leavingRoom = false;
 function onlineLater(fn, ms) { const t = setTimeout(fn, ms); onlineTimers.push(t); return t; }
 function storeGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function storeSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+/* Sesión ONLINE por pestaña (sessionStorage): dos pestañas del mismo
+   navegador pueden ser anfitrión e invitado sin pisarse al recargar.
+   La partida local guardada sigue en localStorage. */
+function sessGet(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } }
+function sessSet(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} }
 function myToken() {
   try {
     let t = sessionStorage.getItem("two-token");
@@ -1352,142 +1396,290 @@ function mqttClient(url, clientId, opts = {}) {
   return client;
 }
 
-/* ---------- relay: anfitrión en todos los brokers ---------- */
-function hostRelay(code, secret, onConn, onReady, onCollision) {
-  const instance = "h" + randHex(6);
-  const discovery = "two4/d/" + topicHash("two-v4-room:" + code);
-  const up = "two4/r/" + secret + "/up";
-  const all = "two4/r/" + secret + "/all";
-  const down = cid => "two4/r/" + secret + "/down/" + cid;
-  const probeReply = "two4/reply/" + randHex(8);
-  const clients = [];
-  const conns = new Map();       // cid+":"+sid -> conn
-  const seen = new Map();        // cid -> Set(ids)
-  const rate = new Map();        // cid -> [timestamps]
-  const findRate = new Map();
-  let readyFired = false, closed = false;
-  const publishAllBrokers = (topic, payload) =>
-    clients.forEach(c => { try { c.publish(topic, payload, 1); } catch (e) {} });
-  const controller = {
-    secret,
-    readyCount: () => clients.filter(c => c.connected).length,
-    broadcast: msg => publishAllBrokers(all, envelope("host", instance, msg)),
-    close: () => { closed = true; clients.forEach(c => c.close()); },
+
+/* ---------- códec para relay HTTPS (límite ntfy: 4096 bytes/mensaje) ----------
+   Sobre <=3400 bytes va tal cual; si no, gzip+base64 (GZ1:); si aún no
+   cabe, fragmentos FR1:id:i:n: que el receptor reensambla. */
+const HTTPS_MAX = 3400;
+async function encodeChunks(str) {
+  const bytes = new TextEncoder().encode(str).length;
+  if (bytes <= HTTPS_MAX) return [str];
+  let payload = str;
+  try {
+    if (typeof CompressionStream !== "undefined") {
+      const stream = new Blob([str]).stream().pipeThrough(new CompressionStream("gzip"));
+      const buf = new Uint8Array(await new Response(stream).arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 8192)
+        bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+      payload = "GZ1:" + btoa(bin);
+      if (payload.length <= HTTPS_MAX) return [payload];
+    }
+  } catch (e) {}
+  const id = randHex(4), chars = Array.from(payload), chunks = [];
+  const size = 2800, n = Math.ceil(chars.length / size);
+  if (n > 24) return []; // demasiado grande: no publicar basura
+  for (let i = 0; i < n; i++)
+    chunks.push("FR1:" + id + ":" + i + ":" + n + ":" + chars.slice(i * size, (i + 1) * size).join(""));
+  return chunks;
+}
+function makePayloadDecoder(onPayload) {
+  const frags = new Map();
+  const deliver = async (topic, str) => {
+    if (str.startsWith("GZ1:")) {
+      try {
+        const bin = atob(str.slice(4));
+        const buf = Uint8Array.from(bin, c => c.charCodeAt(0));
+        const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"));
+        onPayload(topic, await new Response(stream).text());
+      } catch (e) {}
+      return;
+    }
+    onPayload(topic, str);
   };
-  relayBrokers().forEach((url, brokerIdx) => {
-    const client = mqttClient(url, "two-h-" + randHex(6), { reconnect: true });
-    clients.push(client);
-    let probed = false;
-    client.onConnect = () => {
-      client.subscribe(discovery);
-      client.subscribe(up);
-      client.subscribe(probeReply);
-      if (!probed) {
-        probed = true;
-        // ¿ya hay otro anfitrión con este código en este broker?
-        client.publish(discovery, JSON.stringify(
-          { kind: "probe", from: instance, reply: probeReply }), 1);
-      }
-      if (!readyFired) {
-        // pequeña ventana para detectar colisión antes de anunciar la sala
-        setTimeout(() => {
-          if (!closed && !readyFired) { readyFired = true; onReady(); }
-        }, 900);
-      }
-    };
-    client.onMessage = (topic, payload) => {
-      if (closed || payload.length > 16384) return;
-      if (topic === probeReply) {
-        let m; try { m = JSON.parse(payload); } catch (e) { return; }
-        if (m && m.kind === "taken" && m.from !== instance && !readyFired) onCollision();
-        return;
-      }
-      if (topic === discovery) {
-        let m; try { m = JSON.parse(payload); } catch (e) { return; }
-        if (!m || m.from === instance || typeof m.reply !== "string" ||
-            !/^two4\/reply\/[A-Za-z0-9_-]{6,48}$/.test(m.reply)) return;
-        const now = Date.now();
-        if (now - (findRate.get(m.from) || 0) < 400) return;
-        findRate.set(m.from, now);
-        if (m.kind === "probe") {
-          client.publish(m.reply, JSON.stringify({ kind: "taken", from: instance }), 1);
-        } else if (m.kind === "find") {
-          client.publish(m.reply, JSON.stringify(
-            { kind: "room", from: instance, secret }), 1);
-        }
-        return;
-      }
-      if (topic !== up) return;
-      const env = parseEnvelope(payload, 8192);
-      if (!env || env.from === "host") return;
-      // deduplicación (QoS1 puede reentregar; el invitado puede cambiar de broker)
-      let set = seen.get(env.from);
-      if (!set) { set = new Set(); seen.set(env.from, set); }
-      if (set.has(env.id)) return;
-      set.add(env.id); if (set.size > 600) set.delete(set.values().next().value);
-      // límite de ritmo por invitado
-      const now = Date.now();
-      const stamps = (rate.get(env.from) || []).filter(t => now - t < 10000);
-      stamps.push(now); rate.set(env.from, stamps);
-      if (stamps.length > 80) return;
-      const key = env.from + ":" + env.sid;
-      let conn = conns.get(key);
-      if (!conn) {
-        conn = { id: "mqtt:" + key, viaRelay: true, _onData: null, _onClose: null,
-          send: d => publishAllBrokers(down(env.from), envelope("host", instance, d)),
-          close: () => publishAllBrokers(down(env.from),
-            envelope("host", instance, { type: "__bye", sid: env.sid })) };
-        conns.set(key, conn);
-        onConn(conn);
-      }
-      if (conn._onData) conn._onData(env.data);
-    };
-  });
-  return controller;
+  return (topic, str) => {
+    if (typeof str !== "string" || str.length > 8192) return;
+    if (!str.startsWith("FR1:")) { deliver(topic, str); return; }
+    const m = /^FR1:([a-f0-9]{8}):(\d+):(\d+):/.exec(str);
+    if (!m) return;
+    const [, id, iRaw, nRaw] = m, i = +iRaw, n = +nRaw;
+    if (n < 1 || n > 24 || i >= n) return;
+    let f = frags.get(id);
+    if (!f) { f = { n, parts: new Array(n), got: 0, ts: Date.now() }; frags.set(id, f); }
+    if (f.n !== n || f.parts[i] != null) return;
+    f.parts[i] = str.slice(m[0].length); f.got++;
+    if (f.got === n) { frags.delete(id); deliver(topic, f.parts.join("")); }
+    if (frags.size > 40) frags.delete(frags.keys().next().value);
+  };
 }
 
-/* ---------- relay: invitado (brokers en paralelo, gana el primero) ---------- */
-function guestRelay(code, secretHint, identity, onConn, onError, onPhase) {
-  const cid = "g" + topicHash("two-v4-guest:" + identity).slice(0, 20);
-  const sid = "s" + randHex(6);
+/* ---------- cliente ntfy (POST + SSE por 443) con cola anti-límites ---------- */
+function ntfyClient(base) {
+  const label = base.replace(/^https?:\/\//, "");
+  const queue = [], sources = [];
+  let closed = false, sending = false, lastSent = 0, sseOpen = false;
+  const client = { base, label, get sseOpen() { return sseOpen; } };
+  async function pump() {
+    if (sending || closed) return;
+    const item = queue.shift();
+    if (!item) return;
+    sending = true;
+    const gap = 300 - (Date.now() - lastSent);
+    if (gap > 0) await new Promise(r => setTimeout(r, gap));
+    try {
+      const res = await fetch(base + "/" + item.topic, {
+        method: "POST", body: item.body,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+      lastSent = Date.now();
+      if (!res.ok) {
+        diagNote("https " + label + ": HTTP " + res.status + " al publicar");
+        if (res.status === 429 && item.retries < 3) {
+          item.retries++;
+          setTimeout(() => { if (!closed) { queue.unshift(item); pump(); } }, 4000 * item.retries);
+        }
+      }
+    } catch (e) {
+      lastSent = Date.now();
+      diagNote("https " + label + ": no se pudo publicar (" + (e && e.name || "error") + ")");
+      if (item.retries < 2) {
+        item.retries++;
+        setTimeout(() => { if (!closed) { queue.unshift(item); pump(); } }, 2500 * item.retries);
+      }
+    }
+    sending = false;
+    pump();
+  }
+  client.publish = (topic, payload, opts = {}) => {
+    if (closed) return;
+    if (opts.dropIfBusy && (queue.length || Date.now() - lastSent < 12000)) return;
+    encodeChunks(payload).then(chunks => {
+      if (closed) return;
+      chunks.forEach((body, i) => {
+        const key = opts.coalesceKey ? opts.coalesceKey + ":" + i : null;
+        if (key) {
+          const old = queue.find(q => q.key === key);
+          if (old) { old.body = body; old.topic = topic; return; }
+        }
+        if (queue.length > 60) queue.splice(0, queue.length - 60);
+        queue.push({ topic, body, key, retries: 0 });
+      });
+      pump();
+    }).catch(() => {});
+  };
+  client.subscribe = (topics, opts) => {
+    const decode = makePayloadDecoder((topic, str) => opts.onMsg(topic, str));
+    const url = base + "/" + topics.join(",") + "/sse" + (opts.since ? "?since=" + opts.since : "");
+    let es;
+    try { es = new EventSource(url); } catch (e) { diagNote("https " + label + ": SSE no disponible"); return; }
+    sources.push(es);
+    es.onopen = () => { sseOpen = true; opts.onOpen && opts.onOpen(); };
+    es.onerror = () => { if (!closed) diagNote("https " + label + ": SSE reconectando"); };
+    es.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (!m || m.event !== "message" || typeof m.message !== "string") return;
+      decode(m.topic, m.message);
+    };
+  };
+  client.close = () => { closed = true; queue.length = 0; sources.forEach(es => { try { es.close(); } catch (e) {} }); };
+  return client;
+}
+
+/* ---------- relay anfitrión: núcleo común MQTT + HTTPS ----------
+   Canales: cada broker MQTT y cada instancia ntfy es un canal con sus
+   topics; el núcleo deduplica por id de sobre y publica en todos. */
+function hostRelayCore(code, secret, onConn, onReady, onCollision) {
+  const instance = "h" + randHex(6);
+  const channels = [], conns = new Map(), seen = new Map(), rate = new Map(), findRate = new Map();
+  let readyFired = false, closed = false;
+  const publishAll = (topicOf, payload, opts) =>
+    channels.forEach(ch => { try { ch.publish(topicOf(ch), payload, opts); } catch (e) {} });
+  const controller = {
+    secret,
+    readyCount: () => channels.filter(ch => ch.ready()).length,
+    broadcast: msg => publishAll(ch => ch.all, envelope("host", instance, msg),
+      { coalesceKey: msg.type === "state" ? "state" : null, dropIfBusy: msg.type === "ping" }),
+    addChannel: ch => { channels.push(ch); ch.start(handle, channelReady); },
+    close: () => { closed = true; channels.forEach(ch => { try { ch.close(); } catch (e) {} }); },
+  };
+  function channelReady() {
+    if (!readyFired && !closed)
+      setTimeout(() => { if (!closed && !readyFired) { readyFired = true; onReady(); } }, 900);
+  }
+  function handle(ch, topic, payload) {
+    if (closed || typeof payload !== "string" || payload.length > 16384) return;
+    if (topic === ch.probeReply) {
+      let m; try { m = JSON.parse(payload); } catch (e) { return; }
+      if (m && m.kind === "taken" && m.from !== instance && !readyFired) onCollision();
+      return;
+    }
+    if (topic === ch.discovery) {
+      let m; try { m = JSON.parse(payload); } catch (e) { return; }
+      if (!m || m.from === instance || typeof m.reply !== "string" || !ch.replyRe.test(m.reply)) return;
+      const now = Date.now();
+      if (now - (findRate.get(m.from) || 0) < 400) return;
+      findRate.set(m.from, now);
+      if (m.kind === "probe")
+        ch.publish(m.reply, JSON.stringify({ kind: "taken", from: instance }));
+      else if (m.kind === "find")
+        ch.publish(m.reply, JSON.stringify({ kind: "room", from: instance, secret }),
+          { coalesceKey: "find:" + m.from });
+      return;
+    }
+    if (topic !== ch.up) return;
+    const env = parseEnvelope(payload, 8192);
+    if (!env || env.from === "host") return;
+    let set = seen.get(env.from);
+    if (!set) { set = new Set(); seen.set(env.from, set); }
+    if (set.has(env.id)) return;
+    set.add(env.id); if (set.size > 600) set.delete(set.values().next().value);
+    const now = Date.now();
+    const stamps = (rate.get(env.from) || []).filter(t => now - t < 10000);
+    stamps.push(now); rate.set(env.from, stamps);
+    if (stamps.length > 80) return;
+    const key = env.from + ":" + env.sid;
+    let conn = conns.get(key);
+    if (!conn) {
+      conn = { id: "relay:" + key, viaRelay: true, _onData: null, _onClose: null,
+        send: d => publishAll(c => c.down(env.from), envelope("host", instance, d),
+          { coalesceKey: d.type === "state" ? "state:" + env.from
+              : d.type === "welcome" ? "welcome:" + env.from : null }),
+        close: () => publishAll(c => c.down(env.from),
+          envelope("host", instance, { type: "__bye", sid: env.sid })) };
+      conns.set(key, conn);
+      onConn(conn);
+    }
+    if (conn._onData) conn._onData(env.data);
+  }
+  controller.instance = instance;
+  return controller;
+}
+function hostMqttChannels(core, code, secret) {
   const discovery = "two4/d/" + topicHash("two-v4-room:" + code);
-  let settled = false, failures = 0, sawBroker = false, winnerAtt = null;
-  const attempts = [];
-  const teardown = except => attempts.forEach(a => { if (a !== except) a.kill(); });
   relayBrokers().forEach(url => {
+    const client = mqttClient(url, "two-h-" + randHex(6), { reconnect: true });
+    const ch = {
+      discovery, up: "two4/r/" + secret + "/up", all: "two4/r/" + secret + "/all",
+      down: cid => "two4/r/" + secret + "/down/" + cid,
+      probeReply: "two4/reply/" + randHex(8),
+      replyRe: /^two4\/reply\/[A-Za-z0-9_-]{6,48}$/,
+      publish: (t, payload) => client.publish(t, payload, 1),
+      ready: () => client.connected,
+      close: () => client.close(),
+      start: (handle, ready) => {
+        let probed = false;
+        client.onConnect = () => {
+          client.subscribe(ch.discovery); client.subscribe(ch.up); client.subscribe(ch.probeReply);
+          if (!probed) { probed = true;
+            client.publish(ch.discovery, JSON.stringify(
+              { kind: "probe", from: core.instance, reply: ch.probeReply }), 1); }
+          ready();
+        };
+        client.onMessage = (topic, payload) => handle(ch, topic, payload);
+      },
+    };
+    core.addChannel(ch);
+  });
+}
+function hostHttpsChannels(core, code, secret) {
+  const discovery = "two5-d-" + topicHash("two-v5-room:" + code);
+  httpsRelays().forEach(base => {
+    const client = ntfyClient(base);
+    const ch = {
+      discovery, up: "two5-" + secret + "-up", all: "two5-" + secret + "-all",
+      down: cid => "two5-" + secret + "-d-" + cid,
+      probeReply: "two5-reply-" + randHex(8),
+      replyRe: /^two5-reply-[A-Za-z0-9_-]{6,48}$/,
+      publish: (t, payload, opts) => client.publish(t, payload, opts),
+      ready: () => client.sseOpen,
+      close: () => client.close(),
+      start: (handle, ready) => {
+        let probed = false;
+        client.subscribe([ch.discovery, ch.up, ch.probeReply], {
+          onMsg: (topic, payload) => handle(ch, topic, payload),
+          onOpen: () => {
+            if (!probed) { probed = true;
+              client.publish(ch.discovery, JSON.stringify(
+                { kind: "probe", from: core.instance, reply: ch.probeReply })); }
+            ready();
+          },
+        });
+      },
+    };
+    core.addChannel(ch);
+  });
+}
+
+/* ---------- relay invitado: intentos en paralelo (MQTT + HTTPS) ----------
+   Cada intento que llega al canal de partida entrega un candidato; la
+   carrera de guestTransport decide por handshake hello/welcome. */
+function guestRelayAttempts(code, secretHint, identity, onCandidate, onAttemptFail, onPhase) {
+  const cid = "g" + topicHash("two-v4-guest:" + identity).slice(0, 20);
+  const attempts = [];
+  const addAttempt = att => { attempts.push(att); return att; };
+  if (TRANSPORT !== "https") relayBrokers().forEach(url => {
+    const label = "mqtt " + url.replace(/^wss?:\/\//, "").split("/")[0];
+    const discovery = "two4/d/" + topicHash("two-v4-room:" + code);
     const reply = "two4/reply/" + randHex(8);
-    const will = secretHint ? {
-      topic: "two4/r/" + secretHint + "/up",
-      payload: envelope(cid, sid, { type: "bye" }), qos: 1,
-    } : null;
+    const sid = "s" + randHex(6);
+    const will = secretHint ? { topic: "two4/r/" + secretHint + "/up",
+      payload: envelope(cid, sid, { type: "bye" }), qos: 1 } : null;
     const client = mqttClient(url, "two-g-" + randHex(6),
       { reconnect: false, will, connectTimeout: 6000 });
-    const att = { client, timers: [], dead: false,
-      kill() { this.dead = true; this.timers.forEach(clearTimeout); client.close(); } };
-    attempts.push(att);
-    const fail = () => {
-      if (att.dead || settled) return;
-      att.kill(); failures++;
-      if (failures >= attempts.length) {
-        settled = true;
-        onError(sawBroker ? "peer-unavailable" : "relay-down");
-      }
-    };
-    const deadline = setTimeout(fail, secretHint ? 6000 : 6500);
-    att.timers.push(deadline);
-    let secret = secretHint || null, conn = null;
+    const att = addAttempt({ label, conn: null, dead: false, timers: [],
+      kill() { this.dead = true; this.timers.forEach(clearTimeout); client.close(); } });
+    let secret = secretHint || null, sawBroker = false;
     const seenIds = new Set();
+    const fail = kind => { if (!att.dead && !att.conn) { att.kill(); onAttemptFail(label, kind); } };
+    att.timers.push(setTimeout(() => fail(sawBroker ? "no-room" : "down"), secretHint ? 7000 : 8000));
     const joinChannel = () => {
-      const all = "two4/r/" + secret + "/all";
-      const mine = "two4/r/" + secret + "/down/" + cid;
+      const all = "two4/r/" + secret + "/all", mine = "two4/r/" + secret + "/down/" + cid;
       client.subscribe(all); client.subscribe(mine);
-      conn = { id: "mqtt:" + cid + ":" + sid, viaRelay: true, _onData: null, _onClose: null,
+      att.conn = { id: "mqtt:" + cid + ":" + sid, viaRelay: true, _onData: null, _onClose: null,
         send: d => client.publish("two4/r/" + secret + "/up", envelope(cid, sid, d), 1),
-        close: () => { try { conn.send({ type: "bye" }); } catch (e) {} att.kill(); } };
-      settled = true; winnerAtt = att; clearTimeout(deadline);
-      teardown(att);
-      onPhase && onPhase("connected");
-      onConn(conn);
+        close: () => { try { att.conn.send({ type: "bye" }); } catch (e) {} att.kill(); } };
+      onPhase && onPhase("relay");
+      onCandidate(att.conn, label, att);
     };
     client.onConnect = () => {
       sawBroker = true;
@@ -1497,43 +1689,89 @@ function guestRelay(code, secretHint, identity, onConn, onError, onPhase) {
       const ask = () => client.publish(discovery,
         JSON.stringify({ kind: "find", from: cid, reply }), 1);
       ask();
-      att.timers.push(setTimeout(ask, 1200), setTimeout(ask, 2600),
-        setTimeout(ask, 4200));
+      att.timers.push(setTimeout(ask, 1500), setTimeout(ask, 3500), setTimeout(ask, 5500));
     };
     client.onClose = () => {
-      if (conn && !att.dead) { att.dead = true; conn._onClose && conn._onClose(); }
-      else fail();
+      if (att.conn && !att.dead) { att.dead = true; att.conn._onClose && att.conn._onClose(); }
+      else fail(sawBroker ? "no-room" : "down");
     };
     client.onMessage = (topic, payload) => {
       if (att.dead || payload.length > 65536) return;
       if (!secret && topic === reply) {
         let m; try { m = JSON.parse(payload); } catch (e) { return; }
-        if (m && m.kind === "room" && typeof m.secret === "string" &&
-            /^[a-f0-9]{16,64}$/.test(m.secret)) {
-          secret = m.secret;
-          if (!settled) joinChannel();
+        if (m && m.kind === "room" && /^[a-f0-9]{16,64}$/.test(m.secret || "")) {
+          secret = m.secret; joinChannel();
         }
         return;
       }
-      if (!conn) return;
+      if (!att.conn) return;
       const env = parseEnvelope(payload, 65536);
-      if (!env || env.from !== "host") return;
-      if (seenIds.has(env.id)) return;
+      if (!env || env.from !== "host" || seenIds.has(env.id)) return;
       seenIds.add(env.id); if (seenIds.size > 600) seenIds.delete(seenIds.values().next().value);
       if (env.data.type === "__bye") {
         if (env.data.sid === sid && !att.dead) {
-          // pequeña espera: el «host-left» viaja por otro topic y puede
-          // llegar después; si llega, joinRoom ya no reconectará
           att.dead = true;
-          setTimeout(() => { client.close(); conn._onClose && conn._onClose(); }, 600);
+          setTimeout(() => { client.close(); att.conn._onClose && att.conn._onClose(); }, 600);
         }
         return;
       }
-      if (conn._onData) conn._onData(env.data);
+      if (att.conn._onData) att.conn._onData(env.data);
     };
   });
-  // teardown de la carrera: mata los intentos perdedores, nunca el ganador
-  return () => { settled = true; attempts.forEach(a => { if (a !== winnerAtt) a.kill(); }); };
+  if (TRANSPORT !== "relay") httpsRelays().forEach(base => {
+    const client = ntfyClient(base);
+    const label = "https " + client.label;
+    const discovery = "two5-d-" + topicHash("two-v5-room:" + code);
+    const reply = "two5-reply-" + randHex(8);
+    const sid = "s" + randHex(6);
+    const att = addAttempt({ label, conn: null, dead: false, timers: [],
+      kill() { this.dead = true; this.timers.forEach(clearTimeout); client.close(); } });
+    let secret = secretHint || null, sseSeen = false;
+    const seenIds = new Set();
+    const fail = kind => { if (!att.dead && !att.conn) { att.kill(); onAttemptFail(label, kind); } };
+    att.timers.push(setTimeout(() => fail(sseSeen ? "no-room" : "down"), 11000));
+    const joinChannel = () => {
+      const all = "two5-" + secret + "-all", mine = "two5-" + secret + "-d-" + cid;
+      client.subscribe([all, mine], { since: "25s", onMsg: (topic, payload) => {
+        if (att.dead || payload.length > 65536) return;
+        const env = parseEnvelope(payload, 65536);
+        if (!env || env.from !== "host" || seenIds.has(env.id)) return;
+        seenIds.add(env.id); if (seenIds.size > 600) seenIds.delete(seenIds.values().next().value);
+        if (env.data.type === "__bye") {
+          if (env.data.sid === sid && !att.dead) {
+            att.dead = true;
+            setTimeout(() => { client.close(); att.conn._onClose && att.conn._onClose(); }, 600);
+          }
+          return;
+        }
+        if (att.conn && att.conn._onData) att.conn._onData(env.data);
+      }, onOpen: () => { sseSeen = true; } });
+      att.conn = { id: "https:" + cid + ":" + sid, viaRelay: true, _onData: null, _onClose: null,
+        send: d => client.publish("two5-" + secret + "-up", envelope(cid, sid, d),
+          { coalesceKey: d.type === "hello" ? "hello" : d.type === "pong" ? "pong" : null }),
+        close: () => { try { att.conn.send({ type: "bye" }); } catch (e) {} setTimeout(() => att.kill(), 400); } };
+      onPhase && onPhase("https");
+      onCandidate(att.conn, label, att);
+    };
+    if (secret) joinChannel();
+    else {
+      client.subscribe([reply], { since: "25s", onMsg: (topic, payload) => {
+        if (att.dead || secret) return;
+        let m; try { m = JSON.parse(payload); } catch (e) { return; }
+        if (m && m.kind === "room" && /^[a-f0-9]{16,64}$/.test(m.secret || "")) {
+          secret = m.secret; joinChannel();
+        }
+      }, onOpen: () => { sseSeen = true; onPhase && onPhase("https"); } });
+      const ask = () => client.publish(discovery,
+        JSON.stringify({ kind: "find", from: cid, reply }), { coalesceKey: "find" });
+      ask();
+      att.timers.push(setTimeout(ask, 3000), setTimeout(ask, 7000));
+    }
+  });
+  return {
+    count: attempts.length,
+    teardown: exceptAtt => attempts.forEach(a => { if (a !== exceptAtt) a.kill(); }),
+  };
 }
 
 /* ---------- PeerJS directo (vía secundaria) ---------- */
@@ -1601,25 +1839,31 @@ function hostTransport(code, secret, onConn, onReady, onError, opts = {}) {
     failed = true; onError("unavailable-id");
   };
   if (TRANSPORT !== "peer") {
-    activeRelay = hostRelay(code, secret, onConn,
+    activeRelay = hostRelayCore(code, secret, onConn,
       () => { relayReady = true; maybeReady(); }, collide);
+    if (TRANSPORT !== "https") hostMqttChannels(activeRelay, code, secret);
+    if (TRANSPORT !== "relay") hostHttpsChannels(activeRelay, code, secret);
   }
-  if (TRANSPORT !== "relay") {
+  if (TRANSPORT !== "relay" && TRANSPORT !== "https") {
     activePeer = hostPeer(code, onConn,
       () => { peerReady = true; maybeReady(); },
       err => {
         if (err === "unavailable-id") collide();
         else if (!relayReady && TRANSPORT === "peer") { failed = true; onError(err); }
+        diagNote("directo PeerJS: " + err);
         // si el relay está en pie, un fallo de PeerJS no tumba la sala
       });
   }
   // si en 12 s no hay ninguna vía, error claro (createRoom reintenta)
   onlineLater(() => {
     if (!readyFired && !failed) { failed = true; onError("network"); }
-  }, 9000);
+  }, 12000);
 }
-/* Un intento de unión: relay y directo en carrera; gana el primero. */
-function guestTransport(code, secretHint, identity, onConn, onError, onPhase) {
+/* Un intento de unión: HTTPS 443 + MQTT + directo en carrera; gana el
+   primero que completa el handshake hello/welcome (no solo abrir socket).
+   El anfitrión acepta varios candidatos del mismo invitado (mismo token)
+   sin cerrar los demás hasta que el ganador descarta los perdedores. */
+function guestTransport(code, secretHint, identity, helloMsg, onConn, onError, onPhase) {
   if (TRANSPORT === "sim") {
     const myId = "g" + Math.random().toString(36).slice(2, 9);
     activeBC = new BroadcastChannel("two-sim-" + code);
@@ -1636,33 +1880,80 @@ function guestTransport(code, secretHint, identity, onConn, onError, onPhase) {
     onConn(conn);
     return;
   }
-  let settled = false;
-  const errors = [];
-  const teardowns = [];
-  const expected = (TRANSPORT === "relay" || TRANSPORT === "peer") ? 1 : 2;
-  const win = (conn, via) => {
-    if (settled) { try { conn.close(); } catch (e) {} return; }
-    settled = true; guestVia = via;
-    teardowns.forEach(t => { try { t(); } catch (e) {} });
-    onConn(conn);
+  setOnlineDiag([]);
+  let settled = false, pending = 0, live = 0;
+  const failures = [], timers = [];
+  let relayRace = null, peerTeardown = null;
+  const teardownLosers = winnerAtt => {
+    timers.forEach(clearTimeout);
+    if (relayRace) relayRace.teardown(winnerAtt);
+    if (peerTeardown && winnerAtt !== "peer") { try { peerTeardown(); } catch (e) {} }
   };
-  const lose = err => {
+  const checkLose = () => {
+    if (settled || pending > 0 || live > 0) return;
+    settled = true;
+    const kinds = failures.map(f => f.kind);
+    const best = kinds.includes("no-room") ? "peer-unavailable" : "network";
+    onError(best);
+  };
+  const attemptFail = (label, kind) => {
     if (settled) return;
-    errors.push(err);
-    if (errors.length >= expected) {
-      settled = true;
-      const best = errors.includes("peer-unavailable") ? "peer-unavailable"
-        : errors.includes("relay-down") && errors.length === 1 ? "network"
-        : errors[0];
-      onError(best);
-    }
+    pending--;
+    failures.push({ label, kind });
+    diagNote(label + ": " + (kind === "no-room" ? "sin sala" : "sin conexión"));
+    checkLose();
   };
-  if (TRANSPORT !== "peer")
-    teardowns.push(guestRelay(code, secretHint, identity,
-      conn => win(conn, "relay"), lose, onPhase));
-  if (TRANSPORT !== "relay")
-    teardowns.push(guestPeer(code, conn => win(conn, "peer"), lose, onPhase));
-  activeGuestRace = () => { settled = true; teardowns.forEach(t => { try { t(); } catch (e) {} }); };
+  const candidate = (conn, label, att) => {
+    if (settled) { try { conn.close(); } catch (e) {} return; }
+    pending--; live++;
+    let done = false;
+    const helloTimers = [0, 2500, 6000, 10000].map(ms =>
+      setTimeout(() => { if (!done && !settled) { try { conn.send(helloMsg); } catch (e) {} } }, ms));
+    timers.push(...helloTimers);
+    const deadline = setTimeout(() => {
+      if (done || settled) return;
+      done = true; live--;
+      failures.push({ label, kind: "no-welcome" });
+      diagNote(label + ": conectado pero sin respuesta del anfitrión");
+      try { conn.close(); } catch (e) {}
+      checkLose();
+    }, 15000);
+    timers.push(deadline);
+    conn._onData = msg => {
+      if (done || settled || !msg) return;
+      if (msg.type === "ping") { try { conn.send({ type: "pong" }); } catch (e) {} return; }
+      if (msg.type === "welcome" && msg.token !== helloMsg.token) return; // de otra sesión
+      if (msg.type === "welcome" || msg.type === "error") {
+        done = true; settled = true;
+        clearTimeout(deadline); helloTimers.forEach(clearTimeout);
+        guestVia = label.startsWith("https") ? "https"
+          : label.startsWith("mqtt") ? "relay" : "peer";
+        diagNote("vía ganadora: " + label);
+        conn._pending = [msg];
+        teardownLosers(att);
+        onConn(conn);
+      }
+    };
+    conn._onClose = () => {
+      if (done || settled) return;
+      done = true; live--;
+      failures.push({ label, kind: "down" });
+      diagNote(label + ": conexión cerrada");
+      checkLose();
+    };
+  };
+  if (TRANSPORT !== "peer") {
+    relayRace = guestRelayAttempts(code, secretHint, identity, candidate, attemptFail, onPhase);
+    pending += relayRace.count;
+  }
+  if (TRANSPORT !== "relay" && TRANSPORT !== "https") {
+    pending++;
+    peerTeardown = guestPeer(code,
+      conn => candidate(conn, "directo PeerJS", "peer"),
+      err => attemptFail("directo PeerJS", err === "peer-unavailable" ? "no-room" : "down"),
+      onPhase);
+  }
+  activeGuestRace = () => { settled = true; teardownLosers(null); };
 }
 
 /* ================= ONLINE: SALAS ================= */
@@ -1690,7 +1981,7 @@ function startHeartbeat() {
       broadcast({ type: "ping", t: Date.now() });
       const now = Date.now();
       hostConns.forEach(entry => {
-        if (entry.playerIndex != null && now - (entry.lastSeen || now) > 25000 && !entry.closed) {
+        if (entry.playerIndex != null && now - (entry.lastSeen || now) > 60000 && !entry.closed) {
           entry.closed = true; try { entry.conn.close(); } catch (e) {}
           handleGuestGone(entry);
         }
@@ -1765,6 +2056,9 @@ function handleGuestGone(entry) {
   if (entry.closed && entry.goneHandled) return;
   entry.closed = true; entry.goneHandled = true;
   hostConns.delete(entry.id || entry.conn.id);
+  if (entry.playerIndex != null &&
+      [...hostConns.values()].some(e => e.playerIndex === entry.playerIndex && !e.closed))
+    return; // queda otra vía viva del mismo jugador
   if (entry.playerIndex == null || !G || !G.players[entry.playerIndex]) return;
   const idx = entry.playerIndex, p = G.players[idx];
   if (G.started) {
@@ -1810,14 +2104,9 @@ function handleGuestMsg(entry, msg) {
     if (idx < 0) idx = G.players.findIndex((p, i) => i > 0 && !p.connected &&
       p.name.toLowerCase() === name.toLowerCase());
     if (idx > 0) {
-      // si había otra conexión viva con ese hueco (doble pestaña), se sustituye
-      hostConns.forEach(other => {
-        if (other !== entry && other.playerIndex === idx) {
-          other.closed = true; other.goneHandled = true;
-          try { other.conn.close(); } catch (e) {}
-          hostConns.delete(other.conn.id);
-        }
-      });
+      // v5: pueden coexistir candidatos del mismo invitado (carrera de
+      // transportes); el perdedor se cierra solo y no marca desconexión
+      // mientras quede otra conexión viva con ese hueco (handleGuestGone).
       entry.playerIndex = idx;
       G.players[idx].connected = true;
       if (token) G.players[idx].token = token;
@@ -1857,6 +2146,7 @@ const JOIN_PHASES = {
   signaling: "Conectando con el servidor de salas…",
   host: "Buscando al anfitrión…",
   relay: "Conectando por la vía de respaldo…",
+  https: "Conectando por la vía web segura (443)…",
   connected: "Conexión establecida, entrando en la sala…",
 };
 function joinRoom(code, opts = {}) {
@@ -1870,13 +2160,13 @@ function joinRoom(code, opts = {}) {
   storeSet("two-online-name", name);
   role = "guest";
   let savedToken = null, savedSecret = null;
-  try { const gs = JSON.parse(storeGet("two-guest-session") || "null");
+  try { const gs = JSON.parse(sessGet("two-guest-session") || "null");
     if (gs && gs.code === code) { savedToken = gs.token; savedSecret = gs.secret; } } catch (e) {}
-  try { const ks = JSON.parse(storeGet("two-guest-secret") || "null");
+  try { const ks = JSON.parse(sessGet("two-guest-secret") || "null");
     if (ks && ks.code === code && ks.secret) savedSecret = ks.secret; } catch (e) {}
   guestSession = { code, name, token: opts.token || savedToken || myToken(),
     secret: opts.secret || savedSecret || null };
-  storeSet("two-guest-session", JSON.stringify(guestSession));
+  sessSet("two-guest-session", JSON.stringify(guestSession));
   setOnlineBusy(true);
   let attempt = 0;
   const maxAttempts = TRANSPORT === "sim" ? 1 : 2;
@@ -1886,7 +2176,7 @@ function joinRoom(code, opts = {}) {
     let welcomed = false;
     const welcomeTimer = onlineLater(() => {
       if (!welcomed && gen === onlineGen) failAttempt("no-welcome");
-    }, TRANSPORT === "sim" ? 6000 : 10000);
+    }, TRANSPORT === "sim" ? 6000 : 22000);
     const failAttempt = err => {
       clearTimeout(welcomeTimer);
       if (err === "no-welcome" && guestSession) guestSession.secret = null; // secreto caducado: redescubrir
@@ -1914,13 +2204,14 @@ function joinRoom(code, opts = {}) {
       };
       onlineStatus(msgs[err] || ("No se pudo conectar (" + err + "). Pulsa «Unirse» para reintentarlo."), "error");
     };
-    guestTransport(code, guestSession.secret, guestSession.token, conn => {
+    guestTransport(code, guestSession.secret, guestSession.token,
+      { type: "hello", name: guestSession.name, token: guestSession.token }, conn => {
       if (gen !== onlineGen) return;
       guestConn = conn;
       let lastHostSeen = Date.now();
       const watchdog = setInterval(() => {
         if (gen !== onlineGen || leavingRoom) { clearInterval(watchdog); return; }
-        if (welcomed && Date.now() - lastHostSeen > 22000) {
+        if (welcomed && Date.now() - lastHostSeen > 55000) {
           clearInterval(watchdog);
           onGuestConnLost();
         }
@@ -1928,7 +2219,12 @@ function joinRoom(code, opts = {}) {
       conn._onData = msg => {
         lastHostSeen = Date.now();
         if (!msg) return;
-        if (msg.type === "ping") { sendToHost({ type: "pong" }); return; }
+        if (msg.type === "ping") {
+          if (Date.now() - (conn._lastPong || 0) > 8000) {
+            conn._lastPong = Date.now(); sendToHost({ type: "pong" });
+          }
+          return;
+        }
         if (msg.type === "host-left") {
           leavingRoom = true;
           onlineStatus("El anfitrión ha cerrado la sala.", "error");
@@ -1940,7 +2236,7 @@ function joinRoom(code, opts = {}) {
           myIndex = msg.index; guestOnState(msg.state);
           if (msg.name) guestSession.name = msg.name;
           if (msg.roomSecret) guestSession.secret = msg.roomSecret;
-          storeSet("two-guest-session", JSON.stringify(guestSession));
+          sessSet("two-guest-session", JSON.stringify(guestSession));
           setOnlineBusy(false);
           onlineStatus(G.started ? "¡Reconectado a la partida!" : "Dentro de la sala. Esperando al anfitrión…", "ok");
           render();
@@ -1952,13 +2248,10 @@ function joinRoom(code, opts = {}) {
         if (!welcomed) { failAttempt("timeout"); return; }
         onGuestConnLost();
       };
-      conn.send({ type: "hello", name: guestSession.name, token: guestSession.token });
-      // el primer welcome puede perderse si la suscripción al canal aún no
-      // estaba activa en el broker: repetir hello hasta entrar (idempotente)
-      const helloRetry = setInterval(() => {
-        if (welcomed || gen !== onlineGen || leavingRoom) { clearInterval(helloRetry); return; }
+      if (TRANSPORT === "sim")
         conn.send({ type: "hello", name: guestSession.name, token: guestSession.token });
-      }, 1500);
+      else if (conn._pending) { const pend = conn._pending; conn._pending = null;
+        pend.forEach(m => conn._onData(m)); }
     }, failAttempt, phase => {
       if (gen === onlineGen)
         if (JOIN_PHASES[phase]) onlineStatus(JOIN_PHASES[phase] + (attempt > 1 ? " (intento " + attempt + ")" : ""));
@@ -1982,7 +2275,7 @@ function leaveRoom() {
   if (role === "host") broadcast({ type: "host-left" });
   cleanupTransport();
   role = "setup"; myIndex = -1; G = null; guestSession = null;
-  storeSet("two-guest-session", null);
+  sessSet("two-guest-session", null);
   storeSet("two-save", null);
   clearTimers();
   $("#setupPanel").classList.remove("hidden");
@@ -2002,10 +2295,10 @@ function leaveRoom() {
 function saveGame() {
   try {
     if (!G || !G.started || G.phase === "over" || (role !== "local" && role !== "host")) {
-      if (G && G.phase === "over") storeSet("two-save", null);
+      if (G && G.phase === "over") { storeSet("two-save", null); sessSet("two-save", null); }
       return;
     }
-    storeSet("two-save", JSON.stringify({
+    (role === "host" ? sessSet : storeSet)("two-save", JSON.stringify({
       v: 3, role, savedAt: Date.now(), G,
       decks, deckPtr, askedFacts: [...askedFacts], askedIds: [...askedIds],
       usedByCat: Object.fromEntries(Object.entries(usedByCat).map(([k, arr]) =>
@@ -2015,7 +2308,7 @@ function saveGame() {
 }
 function loadSave() {
   try {
-    const raw = storeGet("two-save");
+    const raw = sessGet("two-save") || storeGet("two-save");
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (!s || s.v !== 3 || !s.G || !s.G.started || s.G.phase === "over") return null;
@@ -2497,6 +2790,7 @@ function initUI() {
     role = "local"; myIndex = 0;
     startGame(players, { timer: parseInt($("#botTimer").value, 10) || 0, answerMode: $("#botMode").value });
   };
+  storeSet("two-guest-session", null); storeSet("two-guest-secret", null); // v5: ya no se comparten entre pestañas
   const savedName = storeGet("two-online-name");
   if (savedName) $("#onlineName").value = savedName;
   $("#createRoomBtn").onclick = () => createRoom();
@@ -2526,7 +2820,7 @@ function initUI() {
   // continuar partida guardada / reconectar como invitado
   const save = loadSave();
   let guestSaved = null;
-  try { guestSaved = JSON.parse(storeGet("two-guest-session") || "null"); } catch (e) {}
+  try { guestSaved = JSON.parse(sessGet("two-guest-session") || "null"); } catch (e) {}
   if (save || (guestSaved && guestSaved.code)) {
     $("#continueBox").classList.remove("hidden");
     $("#continueText").textContent = save
@@ -2543,7 +2837,7 @@ function initUI() {
       }
     };
     $("#discardSaveBtn").onclick = () => {
-      storeSet("two-save", null); storeSet("two-guest-session", null);
+      storeSet("two-save", null); sessSet("two-save", null); sessSet("two-guest-session", null);
       $("#continueBox").classList.add("hidden");
     };
   }
@@ -2581,7 +2875,7 @@ function initUI() {
   $("#rulesModal").addEventListener("click", e => { if (e.target.id === "rulesModal") e.target.classList.add("hidden"); });
   const goHome = () => {
     if (role === "host" || role === "guest") leaveRoom();
-    storeSet("two-save", null);
+    storeSet("two-save", null); sessSet("two-save", null);
     location.reload();
   };
   $("#newGameBtn").onclick = goHome;
@@ -2606,7 +2900,7 @@ function initUI() {
     $("#joinCode").value = codeParam.toUpperCase().slice(0, 6);
     const kParam = new URLSearchParams(location.search).get("k");
     if (kParam && /^[a-f0-9]{16,64}$/.test(kParam))
-      storeSet("two-guest-secret", JSON.stringify(
+      sessSet("two-guest-secret", JSON.stringify(
         { code: sanitizeCode(codeParam), secret: kParam }));
   }
   render();
@@ -2618,7 +2912,8 @@ const DEBUG = TRANSPORT === "sim" || new URLSearchParams(location.search).get("d
 window.TWO = {
   categories: CATEGORIES, nodes: NODES, edges: EDGES, destinations,
   state: () => G, role: () => role, myIndex: () => myIndex,
-  onlineInfo: () => ({ via: guestVia, relayBrokers: activeRelay ? activeRelay.readyCount() : 0, transport: TRANSPORT }),
+  onlineInfo: () => ({ via: guestVia, relayChannels: activeRelay ? activeRelay.readyCount() : 0,
+    transport: TRANSPORT, diag: onlineDiagLines.slice() }),
   ...(DEBUG ? { bank: BANK, forceDice: (...vals) => { forcedDice.push(...vals); } } : {}),
   dispatch: action => dispatch(action, myActor()),
   startLocal: (names, timer = 0, answerMode = "classic") => {
