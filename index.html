@@ -140,10 +140,31 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
   .topbar{padding:8px 10px}
   .brand{gap:8px}
   .brand-pie{width:34px;height:34px}
-  .brand h1{font-size:19px;white-space:nowrap}
+  .brand h1{font-size:16.5px;white-space:nowrap}
   .icon-btn{padding:7px 9px;font-size:14px}
-  .icon-btn.wide{font-size:13px}
+  .icon-btn.wide{font-size:12px;padding:7px 7px}
 }
+
+/* ---- tarjeta clásica de 6 preguntas ---- */
+.deck-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.deck{position:relative;width:58px;height:40px;flex:none}
+.deck span{position:absolute;inset:0;background:#fffdf6;border:2px solid #b45309;border-radius:6px}
+.deck span:nth-child(1){transform:rotate(-7deg) translate(-3px,3px);background:#e7dcc3}
+.deck span:nth-child(2){transform:rotate(4deg) translate(3px,1px)}
+.deck span:nth-child(3){background:repeating-linear-gradient(45deg,#fffdf6 0 6px,#fef3c7 6px 12px)}
+.deck-label{font-size:13.5px;color:var(--muted)}
+.card6{background:#fffdf6;border:2px solid #d6cba8;border-radius:12px;padding:8px 10px;margin-bottom:11px;box-shadow:0 4px 10px rgba(0,0,0,.12);transform:rotate(-.4deg)}
+.card6-row{display:flex;gap:9px;align-items:flex-start;padding:5px 7px;border-radius:8px;font-size:13px;color:#8a7f63;line-height:1.3}
+.card6-row.active{background:#fffbeb;color:var(--ink);font-size:15.5px;box-shadow:inset 0 0 0 2px var(--accent)}
+.card6-dot{flex:none;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;border:1.5px solid rgba(0,0,0,.25)}
+.classic-answer{margin-top:12px}
+#classicInput{width:100%;padding:13px;border:2px solid #d6cba8;border-radius:11px;font-size:17px;background:#fff}
+.classic-btns{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap}
+.classic-btns .primary{flex:1}
+.judge-box{margin-top:12px;background:#fffbeb;border:2px dashed var(--accent);border-radius:12px;padding:13px;font-size:15.5px;line-height:1.5}
+.judge-answer{margin-top:6px}
+button.judge-yes{background:#16a34a;box-shadow:0 3px 0 #166534}
+button.judge-no{background:#dc2626;box-shadow:0 3px 0 #991b1b}
 </style>
 </head>
 <body>
@@ -191,6 +212,9 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
         <label class="field">Temporizador por pregunta
           <select id="localTimer"><option value="0">Sin límite</option><option value="30">30 segundos</option><option value="60">60 segundos</option></select>
         </label>
+        <label class="field">Modo de respuesta
+          <select id="localMode"><option value="classic" selected>Clásico de mesa (respuesta abierta)</option><option value="options">4 opciones</option></select>
+        </label>
         <button id="startLocalBtn" class="primary big">▶ Empezar partida local</button>
       </div>
 
@@ -206,6 +230,9 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
         <label class="field">Temporizador por pregunta
           <select id="botTimer"><option value="0">Sin límite</option><option value="30">30 segundos</option><option value="60">60 segundos</option></select>
         </label>
+        <label class="field">Modo de respuesta
+          <select id="botMode"><option value="classic" selected>Clásico de mesa (respuesta abierta)</option><option value="options">4 opciones</option></select>
+        </label>
         <button id="startBotsBtn" class="primary big">▶ Jugar contra bots</button>
       </div>
 
@@ -214,6 +241,9 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
         <label class="field">Tu nombre <input id="onlineName" maxlength="16" value="Jugador 1"></label>
         <label class="field">Temporizador por pregunta (anfitrión)
           <select id="onlineTimer"><option value="0">Sin límite</option><option value="30">30 segundos</option><option value="60">60 segundos</option></select>
+        </label>
+        <label class="field">Modo de respuesta
+          <select id="onlineMode"><option value="classic" selected>Clásico de mesa (respuesta abierta)</option><option value="options">4 opciones</option></select>
         </label>
         <button id="createRoomBtn" class="primary big">🏠 Crear sala</button>
         <div class="or">— o únete a una —</div>
@@ -232,7 +262,7 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
       </div>
 
       <div class="cats-legend" id="catsLegend"></div>
-      <p class="fineprint">360 preguntas propias en español · 6 categorías · consigue los 6 quesitos y acierta la pregunta final en el centro.</p>
+      <p class="fineprint">360 preguntas propias en español · tarjetas de 6 preguntas como las de mesa · consigue los 6 quesitos, vuelve al centro y acierta la pregunta final.</p>
     </div>
 
     <!-- ============ GAME ============ -->
@@ -256,12 +286,14 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
   <div class="modal-card">
     <h2>Cómo se juega</h2>
     <ul>
-      <li>🎲 En tu turno, tira el dado y elige uno de los destinos iluminados: puedes moverte en cualquier dirección por el anillo y los radios.</li>
-      <li>❓ Al caer en una casilla de color, respondes una pregunta de esa categoría. Si aciertas, sigues tirando. Si fallas, pasa el turno.</li>
-      <li>🧀 Las casillas grandes con estrella al final de cada radio son las de quesito: acertar ahí te da el quesito de esa categoría.</li>
-      <li>↻ Las casillas blancas de «tira otra vez» no tienen pregunta: vuelves a tirar.</li>
-      <li>🏆 Con los 6 quesitos, vuelve al centro con una tirada exacta y acierta la pregunta final (la categoría la eligen tus rivales) para ganar.</li>
-      <li>⌨️ Teclado: <b>Espacio</b> tira el dado, <b>1-4</b> responde, <b>Tab + Enter</b> elige destino.</li>
+      <li>🎲 Todos empezáis en el <b>centro hexagonal</b>. En tu turno tira el dado y mueve exactamente ese número de casillas en la dirección que quieras (anillo o radios), sin retroceder sobre tus pasos en la misma tirada. El centro cuenta como una casilla: puedes cruzarlo o girar por otro radio.</li>
+      <li>🃏 Al caer en una casilla de color, el jugador de tu izquierda coge una <b>tarjeta</b> y te lee la pregunta de ese color. En modo clásico respondes en abierto (escribiendo o en voz alta), se revela la respuesta y el grupo juzga; en modo 4 opciones eliges una.</li>
+      <li>✅ Si aciertas, <b>tiras otra vez</b>. ❌ Si fallas, tu turno termina y pasa al jugador de tu izquierda.</li>
+      <li>🧀 Las casillas grandes al final de cada radio son las de <b>quesito</b>: acertar ahí te da el quesito de esa categoría para tu ficha. Solo un quesito por color; si fallas, en tu siguiente turno debes salir de la casilla antes de volver a intentarlo.</li>
+      <li>↻ Las casillas grises de <b>«tira otra vez»</b> (hay 12) no tienen pregunta: vuelves a tirar y puedes cambiar de dirección.</li>
+      <li>◎ Si caes justo en el centro, eliges tú la categoría de tu pregunta.</li>
+      <li>🏆 En cuanto completes tu ficha con los <b>6 quesitos</b>, regresas <b>inmediatamente al centro</b>. En tu siguiente turno, los demás jugadores eligen la categoría de tu <b>pregunta final</b>: si aciertas, ganas; si fallas, te quedas en el centro y lo reintentas en tu siguiente turno.</li>
+      <li>⌨️ Teclado: <b>Espacio</b> tira el dado, <b>1-4</b> responde en modo opciones, <b>Tab + Enter</b> elige destino.</li>
     </ul>
     <button id="closeRulesBtn" class="primary big">Entendido</button>
   </div>
@@ -297,11 +329,11 @@ button.mini{padding:4px 10px;border-radius:8px;border:1.5px solid var(--line);ba
 "use strict";
 const CATEGORIES = [
   { id: "geo",    name: "Geografía",            color: "#2563eb", dark: "#1e40af", icon: "🌍" },
-  { id: "show",   name: "Espectáculos",         color: "#ec4899", dark: "#be185d", icon: "🎬" },
+  { id: "show",   name: "Entretenimiento",         color: "#ec4899", dark: "#be185d", icon: "🎬" },
   { id: "hist",   name: "Historia",             color: "#eab308", dark: "#a16207", icon: "🏛️" },
-  { id: "art",    name: "Arte y literatura",    color: "#9333ea", dark: "#6b21a8", icon: "🎨" },
-  { id: "sci",    name: "Ciencia y naturaleza", color: "#16a34a", dark: "#166534", icon: "🔬" },
-  { id: "sport",  name: "Deporte y ocio",       color: "#f97316", dark: "#c2410c", icon: "⚽" },
+  { id: "art",    name: "Arte y Literatura",    color: "#9333ea", dark: "#6b21a8", icon: "🎨" },
+  { id: "sci",    name: "Ciencias y Naturaleza", color: "#16a34a", dark: "#166534", icon: "🔬" },
+  { id: "sport",  name: "Deportes y Pasatiempos",       color: "#f97316", dark: "#c2410c", icon: "⚽" },
 ];
 
 function _rng(seed) { let a = seed >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -520,8 +552,9 @@ const PLAYER_COLORS = ["#dc2626", "#0284c7", "#059669", "#d97706", "#7c3aed", "#
 const BOT_NAMES = ["Robo", "Chip", "Pixel", "Tornillo", "Circuito"];
 
 /* ================= TABLERO (grafo) =================
-   Rueda clásica: centro + 6 radios de 5 casillas + anillo de 42 casillas
-   (6 de quesito/HQ al final de cada radio y 6 de «tira otra vez»). */
+   Rueda clásica real: centro hexagonal + 6 radios de 5 casillas + anillo
+   de 42 casillas = 73. En el anillo: 6 HQ (donde el radio toca la rueda,
+   a 6 pasos del centro) y 12 «tira otra vez» (2 por tramo, a 2 de cada HQ). */
 const NODES = {};   // id -> {id,x,y,type:'center|ring|spoke|hq|roll',cat,angle}
 const EDGES = {};   // id -> [ids vecinos]
 function addNode(id, x, y, type, cat, angle) { NODES[id] = { id, x, y, type, cat, angle }; EDGES[id] = []; }
@@ -533,7 +566,7 @@ function link(a, b) { EDGES[a].push(b); EDGES[b].push(a); }
     const ang = -Math.PI / 2 + i * (Math.PI * 2 / 42);
     const x = C + Math.cos(ang) * 344, y = C + Math.sin(ang) * 344;
     if (i % 7 === 0) addNode("r" + i, x, y, "hq", i / 7, ang);
-    else if (i % 7 === 3) addNode("r" + i, x, y, "roll", null, ang);
+    else if (i % 7 === 2 || i % 7 === 5) addNode("r" + i, x, y, "roll", null, ang); // 12 en total, a 2 de cada HQ
     else addNode("r" + i, x, y, "ring", (Math.floor(i / 7) + (i % 7)) % 6, ang);
   }
   for (let i = 0; i < 42; i++) link("r" + i, "r" + ((i + 1) % 42));
@@ -602,11 +635,11 @@ function startGame(players, settings) {
     players: players.map((p, i) => ({
       name: p.name, color: p.color || PLAYER_COLORS[i % 6], isBot: !!p.isBot,
       botSkill: p.botSkill || 0.65, node: "center", wedges: [false, false, false, false, false, false],
-      connected: p.connected !== false, peerId: p.peerId || null,
+      connected: p.connected !== false, peerId: p.peerId || null, finalPending: !!p.finalPending,
     })),
     turn: 0, phase: "roll", dice: null, dests: {}, question: null, reveal: null,
     picker: null, pickMode: null, winner: null, log: [], chat: G && G.chat ? G.chat : [],
-    settings, lastMove: null, moveSeq: 0, started: true, roomCode: G ? G.roomCode : null,
+    settings: { timer: 0, answerMode: "classic", ...settings }, lastMove: null, moveSeq: 0, started: true, roomCode: G ? G.roomCode : null,
   };
   log(`🎲 ¡Empieza la partida! Tira ${cur().name}.`);
   afterChange();
@@ -616,6 +649,7 @@ function startGame(players, settings) {
 function expectedActor() {
   if (!G) return null;
   if (G.phase === "pickCat") return G.picker;
+  if (G.phase === "judge") return G.judge;
   if (["roll", "move", "question"].includes(G.phase)) return G.turn;
   return null;
 }
@@ -630,7 +664,8 @@ function dispatch(action, actor) {
   if (actor !== expectedActor()) return;
   if (action.type === "roll" && G.phase === "roll") doRoll();
   else if (action.type === "move" && G.phase === "move") doMove(action.node);
-  else if (action.type === "answer" && G.phase === "question") doAnswer(action.idx);
+  else if (action.type === "answer" && G.phase === "question") doAnswer(action);
+  else if (action.type === "judge" && G.phase === "judge") judgeAnswer(!!action.correct);
   else if (action.type === "pickCat" && G.phase === "pickCat") askQuestion(action.cat, { final: G.pickMode === "final" });
 }
 function doRoll() {
@@ -655,12 +690,8 @@ function doMove(nodeId) {
   }
   if (n.type === "center") {
     const wedges = cur().wedges.filter(Boolean).length;
-    if (wedges === 6) {
-      const humanRivals = G.players.map((p, i) => ({ p, i })).filter(x => x.i !== G.turn && !x.p.isBot);
-      log(`🏆 ${cur().name} llega al centro con los 6 quesitos: ¡pregunta final!`);
-      if (!humanRivals.length) { askQuestion(Math.floor(Math.random() * 6), { final: true }); return; }
-      G.phase = "pickCat"; G.pickMode = "final"; G.picker = humanRivals[0].i;
-    } else {
+    if (wedges === 6) { startFinalPick(); }
+    else {
       log(`◎ ${cur().name} cae en el centro y elige categoría.`);
       G.phase = "pickCat"; G.pickMode = "center"; G.picker = G.turn;
     }
@@ -668,27 +699,73 @@ function doMove(nodeId) {
   }
   askQuestion(n.cat, { hq: n.type === "hq" });
 }
+function startFinalPick() {
+  const humanRivals = G.players.map((p, i) => ({ p, i })).filter(x => x.i !== G.turn && !x.p.isBot);
+  log(`🏆 Pregunta final para ${cur().name}: la categoría la eligen los rivales.`);
+  if (!humanRivals.length) { askQuestion(Math.floor(Math.random() * 6), { final: true }); return; }
+  G.phase = "pickCat"; G.pickMode = "final"; G.picker = humanRivals[0].i; G.dests = {};
+  afterChange();
+}
 function askQuestion(catIdx, opts = {}) {
-  const q = nextQuestion(catIdx);
+  // Tarjeta como la de mesa: 6 preguntas, una por categoría; se lee la del color.
+  const rows = CATEGORIES.map((c, i) => { const q = nextQuestion(i); return { cat: i, q: q.q, correct: q.correct, wrongs: q.wrongs }; });
+  const q = rows[catIdx];
   const options = shuffle([q.correct, ...q.wrongs]);
+  const reader = (G.turn + 1) % G.players.length; // lee el jugador de la izquierda
   G.question = {
     cat: catIdx, q: q.q, options, correctIdx: options.indexOf(q.correct),
+    correctAnswer: q.correct, card: rows.map(r => ({ cat: r.cat, q: r.q })),
+    reader, typed: null,
     hq: !!opts.hq, final: !!opts.final,
     seconds: G.settings.timer || 0, endsInMs: (G.settings.timer || 0) * 1000,
   };
-  G.phase = "question"; G.reveal = null; G.picker = null; G.pickMode = null;
+  G.phase = "question"; G.reveal = null; G.picker = null; G.pickMode = null; G.judge = null;
   questionReceivedAt = Date.now();
+  log(`🃏 ${G.players[reader].name} coge una tarjeta y lee la pregunta de ${CATEGORIES[catIdx].name} a ${cur().name}.`);
   if (G.settings.timer > 0) {
     const qid = G.question;
-    later(() => { if (G && G.question === qid && G.phase === "question") doAnswer(-1); }, G.settings.timer * 1000);
+    later(() => { if (G && G.question === qid && G.phase === "question") doAnswer({ idx: -1, timeout: true }); }, G.settings.timer * 1000);
   }
   afterChange();
 }
-function doAnswer(idx) {
+function normalizeAnswer(t) {
+  return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/^(el|la|los|las|un|una|unos|unas)\s+/, "").replace(/[^a-z0-9ñ ]/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+function answersMatch(typed, correct) {
+  const a = normalizeAnswer(typed), b = normalizeAnswer(correct);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 4 && (b.includes(a) || a.includes(b))) return true;
+  // distancia de edición pequeña para erratas
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length] <= (b.length >= 8 ? 2 : 1);
+}
+function doAnswer(action) {
   const q = G.question; if (!q) return;
-  const wasCorrect = idx === q.correctIdx;
-  G.reveal = { chosen: idx, correctIdx: q.correctIdx, wasCorrect };
-  G.phase = "reveal";
+  if (G.settings.answerMode === "options" || action.timeout) {
+    const idx = action.timeout ? -1 : action.idx;
+    judgeAnswer(idx === q.correctIdx, idx, null);
+    return;
+  }
+  // Modo clásico (mesa): respuesta abierta escrita o en voz alta, se revela
+  // la respuesta de la tarjeta y se juzga.
+  q.typed = String(action.text || "").slice(0, 120);
+  const auto = cur().isBot || G.players.some(p => p.isBot) && role === "local";
+  if (auto) { judgeAnswer(answersMatch(q.typed, q.correctAnswer), null, q.typed); return; }
+  G.phase = "judge";
+  // online juzga el anfitrión (si responde él, el siguiente jugador); en local, el grupo
+  G.judge = role === "local" ? G.turn : (G.turn === 0 ? 1 : 0);
+  afterChange();
+}
+function judgeAnswer(wasCorrect, chosenIdx = null, typed = null) {
+  const q = G.question; if (!q) return;
+  G.reveal = { chosen: chosenIdx, correctIdx: q.correctIdx, wasCorrect, typed: typed ?? q.typed ?? null, answer: q.correctAnswer };
+  G.phase = "reveal"; G.judge = null;
   const p = cur();
   if (wasCorrect) {
     sfx(q.final ? "win" : q.hq ? "wedge" : "correct");
@@ -697,21 +774,29 @@ function doAnswer(idx) {
     else log(`✅ ${p.name} acierta y sigue tirando.`);
   } else {
     sfx("wrong");
-    log(idx === -1 ? `⏰ A ${p.name} se le acaba el tiempo.` : `❌ ${p.name} falla. La respuesta era «${q.options[q.correctIdx]}».`);
+    log(chosenIdx === -1 ? `⏰ A ${p.name} se le acaba el tiempo.` : `❌ ${p.name} falla. La respuesta era «${q.correctAnswer}».`);
   }
   afterChange();
   later(() => {
     if (!G || G.phase !== "reveal") return;
     if (wasCorrect && q.final) { G.phase = "over"; G.winner = G.turn; G.question = null; afterChange(); celebrate(); return; }
+    if (wasCorrect && p.wedges.every(Boolean) && !p.finalPending) {
+      // Reglamento: con los 6 quesitos regresa INMEDIATAMENTE al centro;
+      // la pregunta final es en su siguiente turno.
+      p.node = "center"; p.finalPending = true;
+      log(`🏆 ¡${p.name} completa su ficha y regresa al centro! En su siguiente turno, pregunta final.`);
+      G.question = null; G.reveal = null; passTurn(); return;
+    }
     if (wasCorrect) { G.phase = "roll"; G.question = null; G.reveal = null; log(`🎲 Tira otra vez ${p.name}.`); afterChange(); }
     else passTurn();
-  }, 1900);
+  }, 2100);
 }
 function passTurn() {
-  G.question = null; G.reveal = null; G.dests = {};
+  G.question = null; G.reveal = null; G.dests = {}; G.judge = null;
   G.turn = (G.turn + 1) % G.players.length;
-  G.phase = "roll";
   log(`➡️ Turno de ${cur().name}.`);
+  if (cur().finalPending) { cur().node = "center"; startFinalPick(); return; }
+  G.phase = "roll";
   afterChange();
 }
 function addChat(actor, text) {
@@ -746,10 +831,18 @@ function maybeBot() {
   else if (G.phase === "question") later(() => {
     if (!G.question) return;
     const ok = Math.random() < bot.botSkill;
-    const idx = ok ? G.question.correctIdx
-      : shuffle([0, 1, 2, 3].filter(i => i !== G.question.correctIdx))[0];
-    dispatch({ type: "answer", idx }, actor);
+    if (G.settings.answerMode === "options") {
+      const idx = ok ? G.question.correctIdx
+        : shuffle([0, 1, 2, 3].filter(i => i !== G.question.correctIdx))[0];
+      dispatch({ type: "answer", idx }, actor);
+    } else {
+      const text = ok ? G.question.correctAnswer
+        : shuffle(G.question.options.filter(o => o !== G.question.correctAnswer))[0];
+      dispatch({ type: "answer", text }, actor);
+    }
   }, 1100 + Math.random() * 900);
+  else if (G.phase === "judge") later(() =>
+    dispatch({ type: "judge", correct: answersMatch(G.question.typed, G.question.correctAnswer) }, actor), 800);
   else if (G.phase === "pickCat") later(() =>
     dispatch({ type: "pickCat", cat: Math.floor(Math.random() * 6) }, actor), 700);
 }
@@ -758,13 +851,14 @@ function maybeBot() {
 function publicState() {
   if (!G) return null;
   const q = G.question ? { ...G.question } : null;
-  if (q && G.phase !== "reveal") delete q.correctIdx;
+  if (q && G.phase !== "reveal" && G.phase !== "judge") { delete q.correctIdx; delete q.correctAnswer; }
+  if (q && G.phase === "judge") delete q.correctIdx;
   if (q && G.settings.timer > 0 && G.phase === "question")
     q.endsInMs = Math.max(0, G.settings.timer * 1000 - (Date.now() - questionReceivedAt));
   return {
     players: G.players.map(p => ({ name: p.name, color: p.color, isBot: p.isBot, node: p.node, wedges: p.wedges, connected: p.connected })),
     turn: G.turn, phase: G.phase, dice: G.dice, dests: G.dests, question: q, reveal: G.reveal,
-    picker: G.picker, pickMode: G.pickMode, winner: G.winner, log: G.log, chat: G.chat,
+    picker: G.picker, pickMode: G.pickMode, judge: G.judge ?? null, winner: G.winner, log: G.log, chat: G.chat,
     settings: G.settings, lastMove: G.lastMove, started: G.started, roomCode: G.roomCode,
   };
 }
@@ -843,16 +937,18 @@ function onlineStatus(msg, kind) {
 }
 function lobbyState(players, code, timer) {
   return { players, turn: 0, phase: "lobby", dice: null, dests: {}, question: null, reveal: null,
-    picker: null, pickMode: null, winner: null, log: [], chat: [], settings: { timer },
+    picker: null, pickMode: null, judge: null, winner: null, log: [], chat: [], settings: { timer, answerMode: "classic" },
     lastMove: null, started: false, roomCode: code };
 }
 function createRoom() {
   const name = ($("#onlineName").value || "Jugador 1").trim().slice(0, 16) || "Jugador 1";
   const timer = parseInt($("#onlineTimer").value, 10) || 0;
+  const answerMode = $("#onlineMode").value;
   role = "host"; myIndex = 0;
   const code = genCode();
   G = lobbyState([{ name, color: PLAYER_COLORS[0], isBot: false, node: "center",
     wedges: [false,false,false,false,false,false], connected: true }], code, timer);
+  G.settings.answerMode = answerMode;
   onlineStatus("Creando sala…");
   hostTransport(code, conn => {
     const entry = { conn, playerIndex: null };
@@ -992,32 +1088,53 @@ function wedgePath(cx, cy, r, i) {
   const a0 = -Math.PI / 2 + i * Math.PI / 3, a1 = a0 + Math.PI / 3;
   return `M${cx} ${cy} L${cx + Math.cos(a0) * r} ${cy + Math.sin(a0) * r} A${r} ${r} 0 0 1 ${cx + Math.cos(a1) * r} ${cy + Math.sin(a1) * r} Z`;
 }
+function nodeXY(n) { return [400 + (n.x - 400) * 0.89, 410 + (n.y - 400) * 0.89]; }
+function hexPoints(cx, cy, r) {
+  return Array.from({ length: 6 }, (_, i) => {
+    const a = -Math.PI / 2 + i * Math.PI / 3;
+    return (cx + Math.cos(a) * r).toFixed(1) + "," + (cy + Math.sin(a) * r).toFixed(1);
+  }).join(" ");
+}
 function buildBoardSVG() {
-  let s = `<svg viewBox="0 0 800 800" role="img" aria-label="Tablero en forma de rueda con 6 radios y anillo exterior">`;
-  s += `<circle cx="400" cy="400" r="394" fill="#8b5a2b"/><circle cx="400" cy="400" r="382" fill="#fff8ea"/>`;
-  s += `<circle cx="400" cy="400" r="344" fill="none" stroke="#e7dcc3" stroke-width="52"/>`;
+  let s = `<svg viewBox="0 0 800 800" role="img" aria-label="Tablero cuadrado con rueda de 6 radios, centro hexagonal y anillo exterior">`;
+  // tablero físico cuadrado sobre la mesa
+  s += `<rect x="6" y="6" width="788" height="788" rx="26" fill="#7c4a21"/>` +
+       `<rect x="18" y="18" width="764" height="764" rx="20" fill="#fdf6e3"/>` +
+       `<rect x="30" y="30" width="740" height="740" rx="16" fill="none" stroke="#d9c69a" stroke-width="2"/>`;
+  // esquinas: mazo de tarjetas y quesitos sueltos (dibujo propio)
+  s += `<g transform="translate(52 52) rotate(-8)"><rect x="4" y="6" width="86" height="56" rx="7" fill="#e7dcc3"/><rect width="86" height="56" rx="7" fill="#fffdf6" stroke="#b45309" stroke-width="2"/>` +
+       CATEGORIES.map((c, i) => `<circle cx="${14 + i * 12}" cy="16" r="5" fill="${c.color}"/>`).join("") +
+       `<rect x="10" y="30" width="66" height="5" rx="2.5" fill="#d6cba8"/><rect x="10" y="41" width="50" height="5" rx="2.5" fill="#d6cba8"/></g>`;
+  s += `<g transform="translate(700 66)">` + CATEGORIES.map((c, i) =>
+       `<path d="${wedgePath((i % 3) * 30 - 30, Math.floor(i / 3) * 34 - 8, 15, i)}" fill="${c.color}" stroke="#fff" stroke-width="1.6"/>`).join("") + `</g>`;
+  s += `<text x="400" y="58" text-anchor="middle" font-family="Georgia,serif" font-size="25" font-weight="bold" fill="#5b3a17">Trivial Web Online</text>`;
+  // rueda impresa
+  s += `<circle cx="400" cy="410" r="338" fill="#fff8ea" stroke="#8b5a2b" stroke-width="7"/>`;
+  s += `<circle cx="400" cy="410" r="306" fill="none" stroke="#e7dcc3" stroke-width="50"/>`;
   for (let i = 0; i < 6; i++) {
     const ang = -Math.PI / 2 + i * Math.PI / 3;
-    s += `<line x1="400" y1="400" x2="${400 + Math.cos(ang) * 344}" y2="${400 + Math.sin(ang) * 344}" stroke="#e7dcc3" stroke-width="46" stroke-linecap="round"/>`;
+    s += `<line x1="400" y1="410" x2="${400 + Math.cos(ang) * 306}" y2="${410 + Math.sin(ang) * 306}" stroke="#e7dcc3" stroke-width="44" stroke-linecap="round"/>`;
   }
-  // centro con los 6 colores
-  for (let i = 0; i < 6; i++) s += `<path d="${wedgePath(400, 400, 60, i)}" fill="${CATEGORIES[i].color}" stroke="#fff8ea" stroke-width="2.5"/>`;
-  s += `<circle cx="400" cy="400" r="60" fill="none" stroke="#5b3a17" stroke-width="3.5"/>`;
-  s += `<g class="node" data-node="center"><circle class="node-shape" cx="400" cy="400" r="60" fill="transparent"/><text x="400" y="414" text-anchor="middle" font-size="34">🏆</text></g>`;
+  // centro hexagonal con los 6 colores
+  s += `<clipPath id="hexClip"><polygon points="${hexPoints(400, 410, 58)}"/></clipPath><g clip-path="url(#hexClip)">`;
+  for (let i = 0; i < 6; i++) s += `<path d="${wedgePath(400, 410, 62, i)}" fill="${CATEGORIES[i].color}" stroke="#fff8ea" stroke-width="2.5"/>`;
+  s += `</g><polygon points="${hexPoints(400, 410, 58)}" fill="none" stroke="#5b3a17" stroke-width="3.5"/>`;
+  s += `<g class="node" data-node="center"><polygon class="node-shape" points="${hexPoints(400, 410, 58)}" fill="transparent"/><text x="400" y="424" text-anchor="middle" font-size="32">🏆</text></g>`;
   for (const id of Object.keys(NODES)) {
     if (id === "center") continue;
     const n = NODES[id];
+    const [x, y] = nodeXY(n);
     const rot = (n.angle * 180 / Math.PI) + 90;
     const isHQ = n.type === "hq";
-    const w = isHQ ? 56 : 45, h = isHQ ? 46 : 37;
-    const fill = n.type === "roll" ? "#ffffff" : CATEGORIES[n.cat].color;
-    s += `<g class="node" data-node="${id}" transform="rotate(${rot} ${n.x} ${n.y})">` +
-      `<rect class="node-shape" x="${n.x - w / 2}" y="${n.y - h / 2}" width="${w}" height="${h}" rx="9" fill="${fill}" stroke="${isHQ ? "#5b3a17" : "rgba(0,0,0,.28)"}" stroke-width="${isHQ ? 3.5 : 1.6}"/>` +
-      (isHQ ? `<text x="${n.x}" y="${n.y + 8}" text-anchor="middle" font-size="24" fill="#fff" transform="rotate(${-rot} ${n.x} ${n.y})">★</text>` : "") +
-      (n.type === "roll" ? `<text x="${n.x}" y="${n.y + 8}" text-anchor="middle" font-size="23" fill="#374151" font-weight="bold" transform="rotate(${-rot} ${n.x} ${n.y})">↻</text>` : "") +
+    const w = isHQ ? 54 : 43, h = isHQ ? 45 : 36;
+    const fill = n.type === "roll" ? "#d1d5db" : CATEGORIES[n.cat].color;
+    s += `<g class="node" data-node="${id}" transform="rotate(${rot} ${x} ${y})">` +
+      `<rect class="node-shape" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="8" fill="${fill}" stroke="${isHQ ? "#5b3a17" : "rgba(0,0,0,.3)"}" stroke-width="${isHQ ? 3.5 : 1.6}"/>` +
+      (isHQ ? `<path d="${wedgePath(x, y, 14, n.cat)}" fill="#ffffff" stroke="rgba(0,0,0,.35)" stroke-width="1.4" transform="rotate(${-rot} ${x} ${y})"/>` : "") +
+      (n.type === "roll" ? `<text x="${x}" y="${y + 4}" text-anchor="middle" font-size="10.5" fill="#374151" font-weight="bold" transform="rotate(${-rot} ${x} ${y})">↻ OTRA</text>` : "") +
       `</g>`;
   }
-  s += `<g id="tokensLayer"></g></svg>`;
+  s += `<g id="tokensLayer"></g><g id="boardDice"></g></svg>`;
   $("#boardHolder").innerHTML = s;
   $("#boardHolder").addEventListener("click", e => {
     const g = e.target.closest("[data-node]");
@@ -1030,14 +1147,24 @@ function buildBoardSVG() {
 }
 function tokenSVG(p, x, y) {
   let s = `<g class="token" data-token="${esc(p.name)}" transform="translate(${x} ${y})">`;
-  s += `<circle r="17.5" fill="#fffdf6" stroke="${p.color}" stroke-width="4.5"/>`;
+  s += `<ellipse cx="1.5" cy="3" rx="18" ry="16.5" fill="rgba(0,0,0,.28)"/>`;
+  s += `<circle r="18" fill="#f4f1e8" stroke="${p.color}" stroke-width="4.5"/>`;
   for (let i = 0; i < 6; i++)
-    s += `<path d="${wedgePath(0, 0, 14.5, i)}" fill="${p.wedges[i] ? CATEGORIES[i].color : "#e9e2cf"}" stroke="#fff" stroke-width="1"/>`;
+    s += `<path d="${wedgePath(0, 0, 14.8, i)}" fill="${p.wedges[i] ? CATEGORIES[i].color : "#ddd5bd"}" stroke="#fffdf6" stroke-width="1.6"/>`;
   s += `<circle r="6.5" fill="${p.color}" stroke="#fff" stroke-width="1.6"/>`;
   s += `<text y="3.5" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#fff">${esc((p.name || "?")[0].toUpperCase())}</text></g>`;
   return s;
 }
+function renderBoardDice() {
+  const el = $("#boardDice"); if (!el) return;
+  if (!G || !G.started || !G.dice) { el.innerHTML = ""; return; }
+  const on = new Set(PIPS[G.dice]);
+  el.innerHTML = `<g transform="translate(688 672) rotate(9)"><rect width="64" height="64" rx="13" fill="#fff" stroke="#c9b98d" stroke-width="2.5"/>` +
+    Array.from({ length: 9 }, (_, i) => on.has(i)
+      ? `<circle cx="${16 + (i % 3) * 16}" cy="${16 + Math.floor(i / 3) * 16}" r="6.4" fill="#1f2430"/>` : "").join("") + `</g>`;
+}
 function renderTokens() {
+  renderBoardDice();
   const layer = $("#tokensLayer"); if (!layer) return;
   if (!G || !G.started) { layer.innerHTML = ""; return; }
   const byNode = {};
@@ -1046,11 +1173,12 @@ function renderTokens() {
   Object.entries(byNode).forEach(([node, idxs]) => {
     idxs.forEach((pi, k) => {
       const n = NODES[node];
-      if (idxs.length === 1) pos[pi] = [n.x, n.y];
+      const [nx, ny] = nodeXY(n);
+      if (idxs.length === 1) pos[pi] = [nx, ny];
       else {
         const a = (k / idxs.length) * Math.PI * 2 - Math.PI / 2;
         const r = node === "center" ? 34 : 21;
-        pos[pi] = [n.x + Math.cos(a) * r, n.y + Math.sin(a) * r];
+        pos[pi] = [nx + Math.cos(a) * r, ny + Math.sin(a) * r];
       }
     });
   });
@@ -1061,7 +1189,7 @@ function renderTokens() {
     lastAnimatedMove = lm.id;
     const el = layer.children[lm.player];
     if (!el) return;
-    const pts = lm.path.map(id => [NODES[id].x, NODES[id].y]);
+    const pts = lm.path.map(id => nodeXY(NODES[id]));
     pts[pts.length - 1] = pos[lm.player];
     const stepMs = 210, t0 = performance.now();
     (function frame(t) {
@@ -1177,8 +1305,8 @@ function renderAction() {
         : (mine ? "Elige categoría para tu pregunta:" : esc(cur().name) + " elige categoría…")}</p>`;
     if (mine) h += `<div class="cat-pick">` + CATEGORIES.map((c, i) =>
       `<button data-cat="${i}" style="background:${c.color}">${c.icon} ${c.name}</button>`).join("") + `</div>`;
-  } else if (G.phase === "question") {
-    h += `<div class="action-title">${G.question.final ? "🏆 ¡Pregunta final!" : G.question.hq ? "★ ¡Casilla de quesito!" : "Pregunta para " + esc(cur().name)}</div>`;
+  } else if (G.phase === "question" || G.phase === "judge") {
+    h += `<div class="action-title">${G.question.final ? "🏆 ¡Pregunta final!" : G.question.hq ? "🧀 ¡Casilla de quesito!" : "Pregunta para " + esc(cur().name)}</div>`;
   } else if (G.phase === "reveal") {
     h += `<div class="action-title">${G.reveal.wasCorrect ? "✅ ¡Correcto!" : "❌ Incorrecto"}</div>`;
   } else if (G.phase === "over") {
@@ -1196,35 +1324,77 @@ function renderAction() {
 function renderQuestion() {
   const box = $("#questionBox");
   const q = G.question;
-  if (!q || (G.phase !== "question" && G.phase !== "reveal")) { box.classList.add("hidden"); box.innerHTML = ""; lastQSig = ""; return; }
+  if (!q || !["question", "judge", "reveal"].includes(G.phase)) { box.classList.add("hidden"); box.innerHTML = ""; lastQSig = ""; return; }
   const sig = q.q + "|" + G.turn;
   if (sig !== lastQSig) { lastQSig = sig; questionReceivedAt = Date.now(); }
   const cat = CATEGORIES[q.cat];
   const mine = canAct() && G.phase === "question";
-  let h = "";
+  const classic = G.settings.answerMode !== "options";
+  let h = `<div class="deck-row"><div class="deck" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div class="deck-label">🃏 ${esc(G.players[q.reader].name)} lee la tarjeta · responde <b>${esc(cur().name)}</b></div></div>`;
   if (q.seconds > 0 && G.phase === "question") h += `<div class="timerbar"><div id="timerFill" style="width:100%"></div></div>`;
-  h += `<span class="q-cat" style="background:${cat.color}">${cat.icon} ${cat.name}${q.hq ? " · ★ quesito" : ""}${q.final ? " · 🏆 final" : ""}</span>`;
-  h += `<div class="q-text">${esc(q.q)}</div><div class="q-opts">`;
-  q.options.forEach((opt, i) => {
-    let cls = "";
-    if (G.phase === "reveal") {
-      if (i === G.reveal.correctIdx) cls = "correct";
-      else if (i === G.reveal.chosen) cls = "wrong";
+  // tarjeta tipo mesa: 6 preguntas, resaltada la que toca
+  h += `<div class="card6" role="group" aria-label="Tarjeta con 6 preguntas">` + q.card.map(r => {
+    const c = CATEGORIES[r.cat];
+    const active = r.cat === q.cat;
+    return `<div class="card6-row ${active ? "active" : ""}">
+      <span class="card6-dot" style="background:${c.color}" title="${c.name}">${c.icon}</span>
+      <span class="card6-q">${active ? `<b>${esc(r.q)}</b>` : esc(r.q)}</span></div>`;
+  }).join("") + `</div>`;
+  h += `<span class="q-cat" style="background:${cat.color}">${cat.icon} ${cat.name}${q.hq ? " · 🧀 quesito" : ""}${q.final ? " · 🏆 final" : ""}</span>`;
+  if (!classic) {
+    h += `<div class="q-opts" style="margin-top:10px">`;
+    q.options.forEach((opt, i) => {
+      let cls = "";
+      if (G.phase === "reveal") {
+        if (i === G.reveal.correctIdx) cls = "correct";
+        else if (i === G.reveal.chosen) cls = "wrong";
+      }
+      h += `<button class="q-opt ${cls}" data-opt="${i}" ${mine ? "" : "disabled"}><span class="key">${i + 1}</span>${esc(opt)}</button>`;
+    });
+    h += `</div>`;
+  } else if (G.phase === "question") {
+    if (mine) h += `<div class="classic-answer">
+      <input id="classicInput" maxlength="120" placeholder="Escribe tu respuesta… (o dila en voz alta y pulsa Revelar)" autocomplete="off">
+      <div class="classic-btns"><button class="primary" id="classicSubmit">Responder</button>
+      <button class="mini" id="classicReveal">🗣️ La digo en voz alta · revelar</button></div></div>`;
+    else h += `<p class="action-sub" style="text-align:center">${cur().isBot ? "🤖 " + esc(cur().name) + " está pensando…" : esc(cur().name) + " está respondiendo…"}</p>`;
+  } else {
+    const typed = G.phase === "judge" ? q.typed : G.reveal.typed;
+    const answer = G.phase === "judge" ? q.correctAnswer : G.reveal.answer;
+    h += `<div class="judge-box">
+      ${typed ? `<div>Respuesta de ${esc(cur().name)}: <b>«${esc(typed)}»</b></div>` : `<div>${esc(cur().name)} respondió en voz alta.</div>`}
+      <div class="judge-answer">Respuesta de la tarjeta: <b>«${esc(answer)}»</b></div>`;
+    if (G.phase === "judge") {
+      const iJudge = role === "local" ? !cur().isBot : (G.judge === (role === "host" ? 0 : myIndex));
+      h += iJudge ? `<div class="classic-btns"><button class="primary judge-yes" id="judgeYes">✅ ¡Correcta!</button>
+        <button class="primary judge-no" id="judgeNo">❌ Incorrecta</button></div>`
+        : `<p class="action-sub" style="text-align:center">Juzga ${esc(G.players[G.judge].name)}…</p>`;
     }
-    h += `<button class="q-opt ${cls}" data-opt="${i}" ${mine ? "" : "disabled"}><span class="key">${i + 1}</span>${esc(opt)}</button>`;
-  });
-  h += `</div>`;
+    h += `</div>`;
+  }
   if (G.phase === "reveal") {
     h += `<div class="q-feedback">${G.reveal.wasCorrect
       ? (q.final ? "🏆 ¡Ha ganado la partida!" : q.hq ? "🧀 ¡Quesito conseguido!" : "✅ Sigue tirando…")
       : G.reveal.chosen === -1 ? "⏰ ¡Tiempo agotado!" : "❌ Pasa el turno…"}</div>`;
-  } else if (!mine) {
+  } else if (!classic && !mine && G.phase === "question") {
     h += `<p class="action-sub" style="text-align:center">${cur().isBot ? "🤖 " + esc(cur().name) + " está pensando…" : "Responde " + esc(cur().name) + "…"}</p>`;
   }
+  // no re-renderizar mientras escribe (evita perder el foco en cada broadcast)
+  const typing = document.activeElement && document.activeElement.id === "classicInput";
+  if (typing && box.dataset.sig === sig + G.phase) return;
+  box.dataset.sig = sig + G.phase;
   box.innerHTML = h;
   box.classList.remove("hidden");
   box.querySelectorAll("[data-opt]").forEach(b => b.onclick = () =>
     dispatch({ type: "answer", idx: parseInt(b.dataset.opt, 10) }, myActor()));
+  const submit = () => dispatch({ type: "answer", text: $("#classicInput").value }, myActor());
+  const cs = $("#classicSubmit"); if (cs) cs.onclick = submit;
+  const cr = $("#classicReveal"); if (cr) cr.onclick = () => dispatch({ type: "answer", text: "" }, myActor());
+  const ci = $("#classicInput");
+  if (ci) ci.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
+  const jy = $("#judgeYes"); if (jy) jy.onclick = () => dispatch({ type: "judge", correct: true }, myActor());
+  const jn = $("#judgeNo"); if (jn) jn.onclick = () => dispatch({ type: "judge", correct: false }, myActor());
 }
 setInterval(() => {
   const fill = $("#timerFill");
@@ -1262,7 +1432,7 @@ function initUI() {
       color: r.querySelector("input[type=color]").value,
     }));
     role = "local"; myIndex = -1;
-    startGame(players, { timer: parseInt($("#localTimer").value, 10) || 0 });
+    startGame(players, { timer: parseInt($("#localTimer").value, 10) || 0, answerMode: $("#localMode").value });
   };
   $("#startBotsBtn").onclick = () => {
     const name = ($("#botHumanName").value || "Jugador 1").trim().slice(0, 16) || "Jugador 1";
@@ -1272,7 +1442,7 @@ function initUI() {
     for (let i = 0; i < nb; i++)
       players.push({ name: "🤖 " + BOT_NAMES[i], color: PLAYER_COLORS[i + 1], isBot: true, botSkill: skill });
     role = "local"; myIndex = 0;
-    startGame(players, { timer: parseInt($("#botTimer").value, 10) || 0 });
+    startGame(players, { timer: parseInt($("#botTimer").value, 10) || 0, answerMode: $("#botMode").value });
   };
   $("#createRoomBtn").onclick = createRoom;
   $("#joinRoomBtn").onclick = () => joinRoom($("#joinCode").value);
@@ -1308,7 +1478,7 @@ function initUI() {
     if (!G || !G.started || e.target.matches("input,select,textarea")) return;
     if (e.code === "Space" && G.phase === "roll" && canAct() && !e.target.closest("button")) {
       e.preventDefault(); dispatch({ type: "roll" }, myActor());
-    } else if (["1", "2", "3", "4"].includes(e.key) && G.phase === "question" && canAct()) {
+    } else if (["1", "2", "3", "4"].includes(e.key) && G.phase === "question" && canAct() && G.settings.answerMode === "options") {
       dispatch({ type: "answer", idx: parseInt(e.key, 10) - 1 }, myActor());
     }
   });
@@ -1328,15 +1498,17 @@ window.TWO = {
   state: () => G, role: () => role, myIndex: () => myIndex,
   forceDice: (...vals) => { forcedDice.push(...vals); },
   dispatch: action => dispatch(action, myActor()),
-  startLocal: (names, timer = 0) => {
+  startLocal: (names, timer = 0, answerMode = "classic") => {
     role = "local"; myIndex = -1;
-    startGame(names.map((name, i) => ({ name, color: PLAYER_COLORS[i] })), { timer });
+    startGame(names.map((name, i) => ({ name, color: PLAYER_COLORS[i] })), { timer, answerMode });
   },
+  answersMatch,
   debug: {
     teleport: (i, node) => { G.players[i].node = node; afterChange(); },
     setWedges: (i, cats) => { G.players[i].wedges = [0,1,2,3,4,5].map(k => cats.includes(k)); afterChange(); },
     setTurn: i => { G.turn = i; G.phase = "roll"; G.question = null; G.dests = {}; afterChange(); },
     correctIdx: () => G.question ? G.question.correctIdx : null,
+    correctAnswer: () => G.question ? G.question.correctAnswer : null,
   },
 };
 </script>
